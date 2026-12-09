@@ -5892,16 +5892,15 @@
             const promessaSyncSelo10 = sincronizarCardapioSelo10();
             sincronizarConfigSelo10();
             processarPedidoNaUrl(promessaSyncSelo10);
-            // INTEGRAÇÃO FIREBASE + TELA DE BLOQUEIO: o ouvinte de pedidos
-            // só começa depois do desbloqueio. Se a aba já foi desbloqueada
-            // (sessionStorage), entra direto; senão, mostra a tela de senha.
-            // Pedidos que chegarem bloqueados são impressos ao desbloquear.
+            // INTEGRAÇÃO FIREBASE: o ouvinte de pedidos começa ao abrir
+            // a página, mesmo na tela de bloqueio — o pedido chega e
+            // imprime sozinho sem precisar desbloquear. A senha continua
+            // protegendo a tela do PDV (cardápio, ajustes e comandas).
+            iniciarFirebasePDV();
             if (pdvEstaBloqueado()) {
                 mostrarTelaBloqueio();
-                atualizarBadgeFirebase('bloqueado');
             } else {
                 esconderTelaBloqueio();
-                iniciarFirebasePDV();
             }
         });
 
@@ -6452,7 +6451,7 @@
             function msg(t, erro) { if (statusEl) { statusEl.textContent = t; statusEl.style.color = erro ? '#E74C3C' : 'var(--text-muted)'; } }
             var token = selo10Token();
             if (!token) {
-                msg('Falta o token do GitHub. Abra a página admin do Selo10 (brendoteco.github.io/Selo10/admin.html), cole o token uma vez e tente de novo.', true);
+                msg('Falta o token do GitHub. Abra a página admin do Selo10 (brendoteco.github.io/2SELORESERVA/admin.html), cole o token uma vez e tente de novo.', true);
                 showToast('Cole o token do GitHub na página admin primeiro', 'error');
                 return;
             }
@@ -6627,7 +6626,7 @@
                 telefone: (payload.cliente && payload.cliente.telefone) ? payload.cliente.telefone : null,
                 nome: (payload.cliente && payload.cliente.nome) ? payload.cliente.nome : null,
                 borda: null,
-                valorRecebido: 0,
+                valorRecebido: (typeof payload.vp === 'number') ? payload.vp : 0,
                 clienteNovo: false,
                 pedidoSelo10Id: payload.id || null
             };
@@ -6805,6 +6804,7 @@
                 pagamento: pedido.pagamento || 'dinheiro',
                 taxa: pedido.taxa || 0,
                 quadra: pedido.quadra || '',
+                valorPago: (typeof pedido.valorPago === 'number') ? pedido.valorPago : 0,
                 obs: pedido.obs || '',
                 cliente: pedido.cliente || { nome: '', telefone: '', endereco: pedido.endereco || '' },
                 id: pedido.id || ''
@@ -6825,7 +6825,7 @@
                 telefone: (payload.cliente && payload.cliente.telefone) ? payload.cliente.telefone : null,
                 nome: (payload.cliente && payload.cliente.nome) ? payload.cliente.nome : null,
                 borda: null,
-                valorRecebido: 0,
+                valorRecebido: (typeof payload.valorPago === 'number') ? payload.valorPago : 0,
                 clienteNovo: false,
                 pedidoSelo10Id: payload.id || null
             };
@@ -7019,9 +7019,8 @@
             if (input) input.value = '';
             if (erro) erro.style.display = 'none';
             esconderTelaBloqueio();
-            // O ouvinte do Firebase só começa DEPOIS do desbloqueio:
-            // pedidos que chegaram enquanto estava bloqueado são pegos
-            // pelo child_added ao iniciar a escuta.
+            // O ouvinte do Firebase já começa ao abrir a página (mesmo
+            // bloqueado); aqui é só garantia, sem duplicar a escuta.
             iniciarFirebasePDV();
         }
 
@@ -7769,6 +7768,12 @@
             if (state.pedidoEmAndamento.taxa > 0) {
                 content += `\n(Taxa entrega${state.pedidoEmAndamento.quadra ? ' ' + state.pedidoEmAndamento.quadra : ''}: R$ ${state.pedidoEmAndamento.taxa},00)`;
             }
+
+            if (state.pedidoEmAndamento.payment === 'dinheiro' && (state.pedidoEmAndamento.valorRecebido || 0) > 0) {
+                const trocoConteudo = (state.pedidoEmAndamento.valorRecebido || 0) - state.pedidoEmAndamento.total;
+                content += `\nRecebido: ${formatMoney(state.pedidoEmAndamento.valorRecebido)}`;
+                content += `\nTroco: ${formatMoney(trocoConteudo)}`;
+            }
             
             if (state.pedidoEmAndamento.endereco) {
                 content += `\n\n${state.pedidoEmAndamento.endereco}`;
@@ -7801,6 +7806,7 @@
                 taxa: state.pedidoEmAndamento.taxa,
                 quadra: state.pedidoEmAndamento.quadra || null,
                 payment: state.pedidoEmAndamento.payment,
+                valorRecebido: state.pedidoEmAndamento.valorRecebido || 0,
                 timestamp: new Date().toISOString(),
                 endereco: state.pedidoEmAndamento.endereco,
                 telefone: state.pedidoEmAndamento.telefone,
@@ -7862,6 +7868,7 @@
                 taxa: state.pedidoEmAndamento.taxa,
                 quadra: state.pedidoEmAndamento.quadra || null,
                 payment: state.pedidoEmAndamento.payment,
+                valorRecebido: state.pedidoEmAndamento.valorRecebido || 0,
                 timestamp: new Date().toISOString(),
                 printed: false,
                 isMulti: state.pedidoEmAndamento.itens.some(i => i.sabores && i.sabores.length > 1),
@@ -8157,6 +8164,7 @@
                     <div style="font-size: 11px; color: var(--text-muted); margin-bottom: 8px;">
                         <i class="fas fa-${getPaymentIcon(c.payment)}"></i> ${getPaymentLabel(c.payment)} 
                         ${c.taxa > 0 ? '| Taxa' + (c.quadra ? ' ' + c.quadra : '') + ': R$ ' + c.taxa + ',00' : ''}
+                        ${(c.payment === 'dinheiro' && (c.valorRecebido || 0) > 0) ? '| Troco: ' + formatMoney((c.valorRecebido || 0) - (c.total || 0)) : ''}
                     </div>
                     <div class="comanda-footer">
                         <span class="comanda-total">${formatMoney(c.total)}</span>

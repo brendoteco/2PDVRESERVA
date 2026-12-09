@@ -6034,15 +6034,15 @@
         // cardápio atual no repositório, usando o mesmo token da página
         // admin (localStorage 'pp_admin_token').
         // ==========================================
-        const SELO10_BASE = 'https://brendoteco.github.io/Selo10';
+        const SELO10_BASE = 'https://brendoteco.github.io/2SELORESERVA';
         const SELO10_CARDAPIO_URLS = [
             SELO10_BASE + '/cardapio.json',
-            'https://raw.githubusercontent.com/brendoteco/Selo10/main/cardapio.json'
+            'https://raw.githubusercontent.com/brendoteco/2SELORESERVA/main/cardapio.json'
         ];
         const SELO10_CACHE_KEY = 'pp_cardapio_selo10_v1';
         const SELO10_CONFIG_URLS = [
             SELO10_BASE + '/config.json',
-            'https://raw.githubusercontent.com/brendoteco/Selo10/main/config.json'
+            'https://raw.githubusercontent.com/brendoteco/2SELORESERVA/main/config.json'
         ];
         const SELO10_CONFIG_CACHE_KEY = 'pp_config_selo10_v1';
 
@@ -6057,7 +6057,7 @@
         // vale para o site (cliente); no PDV, área além do limite só
         // mostra um aviso e o pedido pode continuar.
         var distanciaMaximaKmPDV = (typeof TAXAS_ENTREGA_FALLBACK.distanciaMaximaKm === 'number' && TAXAS_ENTREGA_FALLBACK.distanciaMaximaKm > 0) ? TAXAS_ENTREGA_FALLBACK.distanciaMaximaKm : 20;
-        const SELO10_GH = { owner: 'brendoteco', repo: 'Selo10', branch: 'main' };
+        const SELO10_GH = { owner: 'brendoteco', repo: '2SELORESERVA', branch: 'main' };
 
         function imagemSelo10Url(caminho) {
             if (!caminho) return '';
@@ -6071,8 +6071,8 @@
 
         function ghErroLegivel(status) {
             if (status === 401) return 'Token inválido ou expirado. Cole um token novo na página admin do Selo10 e tente de novo.';
-            if (status === 403) return 'Sem permissão. Confira se o token foi criado só para o repositório Selo10 e com a permissão Contents: Read and write.';
-            if (status === 404) return 'Arquivo ou pasta não encontrado no repositório Selo10.';
+            if (status === 403) return 'Sem permissão. Confira se o token foi criado só para o repositório 2SELORESERVA e com a permissão Contents: Read and write.';
+            if (status === 404) return 'Arquivo ou pasta não encontrado no repositório 2SELORESERVA.';
             if (status === 409) return 'Conflito: o arquivo mudou no GitHub. Recarregue a página e tente de novo.';
             if (status === 422) return 'O GitHub recusou os dados. Confira os campos e tente de novo.';
             return 'Erro do GitHub (HTTP ' + status + '). Tente de novo.';

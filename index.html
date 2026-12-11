@@ -6575,7 +6575,7 @@
             lista.innerHTML = (taxasEntregaPDV || []).map(function(linha, i){
                 var distTxt = (linha.distanciaKm != null) ? ('≈ ' + formatarKmPDV(linha.distanciaKm)) : 'distância não informada';
                 var ativa = taxaEntregaAtiva(linha);
-                return '<div class="cardapio-item' + (ativa ? '' : ' item-inativa') + '" style="margin-bottom:8px;">'
+                return '<div class="cardapio-item' + (ativa ? '' : ' item-inativa') + '" data-area-salva="' + escapeHtml(linha.area).replace(/"/g, '&quot;') + '" style="margin-bottom:8px;">'
                     + '<div style="display:flex;gap:8px;align-items:center;">'
                     + '<input type="text" class="input-field taxa-area-input" data-i="' + i + '" value="' + escapeHtml(linha.area).replace(/"/g, '&quot;') + '" placeholder="Área (ex.: Q 205)" style="flex:1;min-width:0;">'
                     + '<input type="text" class="input-field taxa-valor-input" data-i="' + i + '" value="' + linha.valor + '" inputmode="decimal" placeholder="R$" style="width:96px;">'
@@ -6585,8 +6585,8 @@
                     + '<div style="display:flex;gap:8px;align-items:center;justify-content:space-between;margin-top:6px;">'
                     + '<div style="font-size:11px;color:var(--text-muted);">Distância da Q 205: ' + distTxt + (ativa ? '' : '<span class="selo-inativa">Desativada</span>') + '</div>'
                     + '<div style="display:flex;gap:8px;">'
-                    + '<button class="btn-cardapio ' + (ativa ? 'btn-cardapio-desativar' : 'btn-cardapio-ativar') + '" style="flex:none;" onclick="toggleTaxaEntregaAtiva(' + i + ')">' + (ativa ? 'Desativar' : 'Ativar') + '</button>'
-                    + '<button class="btn-cardapio btn-cardapio-delete" style="flex:none;" onclick="removerTaxaEntrega(' + i + ')">Excluir</button>'
+                    + '<button class="btn-cardapio ' + (ativa ? 'btn-cardapio-desativar' : 'btn-cardapio-ativar') + '" style="flex:none;" onclick="toggleTaxaEntregaAtiva(this)">' + (ativa ? 'Desativar' : 'Ativar') + '</button>'
+                    + '<button class="btn-cardapio btn-cardapio-delete" style="flex:none;" onclick="removerTaxaEntrega(this)">Excluir</button>'
                     + '</div></div></div>';
             }).join('') || '<div style="font-size:13px;color:var(--text-muted);margin-bottom:10px;">Nenhuma taxa cadastrada. Toque em "Adicionar Área".</div>';
             // A foto usa a distância máxima SALVA (não a digitada): se o
@@ -6611,17 +6611,50 @@
             }
         }
 
-        function removerTaxaEntrega(i) {
-            var inputs = document.querySelectorAll('.taxa-area-input');
-            var area = inputs[i] ? (inputs[i].value || '').trim() : '';
-            if (!confirm('Excluir a taxa de "' + (area || 'esta área') + '"?')) return;
-            if (!salvarTaxasEntrega(true)) return;
-            marcarTaxaExcluida(area);
-            taxasEntregaPDV = taxasEntregaPDV.filter(function(l){ return l.area.toLowerCase() !== area.toLowerCase(); });
-            salvarCacheTaxasEntregaPDV(true);
-            renderTaxasConfig();
-            try { renderPedidoTaxaGrid(); initTaxaGrid(); } catch (e) {}
-            showToast('Taxa excluída. Toque em "Publicar no Selo10" para o site atualizar.');
+        function removerTaxaEntrega(btn) {
+            var linhaEl = (btn && btn.closest) ? btn.closest('.cardapio-item') : null;
+            if (!linhaEl) return;
+            // data-area-salva é a identidade da linha na tabela salva
+            // (vazio = linha nova ainda não salva). Excluir NÃO salva
+            // nem valida antes: a linha pela metade (área sem valor,
+            // valor sem área) é justamente a que o dono quer apagar,
+            // e a validação do salvamento travava a exclusão dela.
+            var areaSalva = String(linhaEl.getAttribute('data-area-salva') || '').trim();
+            var excluir = function() {
+                // Remove só esta linha do editor, sem re-renderizar:
+                // a digitação das outras linhas fica intacta, mesmo
+                // se outra linha estiver inválida (o aviso aparece ao
+                // salvar/publicar, não trava o excluir).
+                if (linhaEl.parentNode) linhaEl.parentNode.removeChild(linhaEl);
+                if (areaSalva) {
+                    marcarTaxaExcluida(areaSalva);
+                    taxasEntregaPDV = (taxasEntregaPDV || []).filter(function(l){ return String(l.area || '').trim().toLowerCase() !== areaSalva.toLowerCase(); });
+                    salvarCacheTaxasEntregaPDV(true);
+                } else {
+                    // Linha ainda não salva: tira também o placeholder
+                    // em branco da tabela, se ele estiver lá.
+                    var idxBranco = (taxasEntregaPDV || []).findIndex(function(l){ return !String(l.area || '').trim(); });
+                    if (idxBranco >= 0) taxasEntregaPDV.splice(idxBranco, 1);
+                    salvarCacheTaxasEntregaPDV();
+                }
+                // Foto do editor volta a ser o estado salvo da tabela:
+                // digitação restante continua divergente (salva ao
+                // publicar) e, sem digitação, o editor não fica sujo.
+                taxasEditorSnapshot = JSON.stringify({ linhas: (taxasEntregaPDV || []).map(function(l){ return { area: String(l.area || '').trim(), valor: l.valor, ativa: taxaEntregaAtiva(l) }; }), maxKm: distanciaMaximaKmPDV });
+                // Lista vazia: re-renderiza para mostrar o aviso de
+                // nenhuma taxa (só sem digitação pendente, para não
+                // apagar a distância máxima digitada).
+                if (!document.querySelectorAll('.taxa-area-input').length && !editorTaxasDivergente()) renderTaxasConfig();
+                try { renderPedidoTaxaGrid(); initTaxaGrid(); } catch (e) {}
+                if (areaSalva) showToast('Taxa excluída. Toque em "Publicar no Selo10" para o site atualizar.');
+            };
+            if (areaSalva) {
+                showConfirm('Excluir taxa?', 'Excluir a taxa de "' + areaSalva + '"? Ela some daqui e, depois de publicar, some do site também.', excluir, 'Excluir');
+            } else {
+                // Linha em branco/não salva: nada para perder, sem
+                // confirmação.
+                excluir();
+            }
         }
 
         function salvarTaxasEntrega(silencioso) {
@@ -6669,6 +6702,16 @@
             linhas.forEach(function(l){ desmarcarTaxaExcluida(l.area); });
             salvarCacheTaxasEntregaPDV(true);
             taxasEditorSnapshot = JSON.stringify(lerEditorTaxas());
+            // Atualiza a identidade salva de cada linha do editor:
+            // depois de salvar (inclusive em silêncio ao publicar), a
+            // linha que era nova passa a ser taxa salva — excluir
+            // pede confirmação e marca a lápide certa. Linha em
+            // branco continua sem identidade (não entrou na tabela).
+            var inputsAreaSalva = document.querySelectorAll('.taxa-area-input');
+            for (var r = 0; r < inputsAreaSalva.length; r++) {
+                var linhaEditor = (inputsAreaSalva[r].closest) ? inputsAreaSalva[r].closest('.cardapio-item') : null;
+                if (linhaEditor) linhaEditor.setAttribute('data-area-salva', String(inputsAreaSalva[r].value || '').trim());
+            }
             try { renderPedidoTaxaGrid(); initTaxaGrid(); } catch (e) {}
             if (!silencioso) {
                 renderTaxasConfig();
@@ -6684,9 +6727,16 @@
             return true;
         }
 
-        function toggleTaxaEntregaAtiva(i) {
+        function toggleTaxaEntregaAtiva(btn) {
+            // Pelo botão clicado (não por índice): excluir uma linha
+            // sem re-renderizar mudaria a posição das outras.
+            var linhaEl = (btn && btn.closest) ? btn.closest('.cardapio-item') : null;
+            var input = null;
             var inputs = document.querySelectorAll('.taxa-area-input');
-            var area = inputs[i] ? (inputs[i].value || '').trim() : '';
+            for (var k = 0; k < inputs.length; k++) {
+                if (linhaEl && inputs[k].closest && inputs[k].closest('.cardapio-item') === linhaEl) { input = inputs[k]; break; }
+            }
+            var area = input ? String(input.value || '').trim() : '';
             if (!area) { showToast('Digite a área antes de ativar/desativar.', 'error'); return; }
             // Salva primeiro o que estiver digitado (a tabela é ordenada
             // ao salvar), depois alterna pela área.

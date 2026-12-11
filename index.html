@@ -5358,6 +5358,27 @@
                     </div>
                 </div>
                 <div class="settings-section">
+                    <div class="settings-title">🎁 Convide e ganhe</div>
+                    <p style="color: var(--text-muted); font-size: 12px; margin-top: -6px;">O cliente manda o código dele para um amigo. Quando o amigo (cliente novo) pede uma pizza com o código, quem convidou ganha desconto numa pizza. Desligando aqui, o convite some do site e nenhum crédito novo é ganho — mas crédito já ganho continua podendo ser usado pelo cliente.</p>
+                    <div class="input-group">
+                        <label>Convide e ganhe ativo</label>
+                        <select class="input-field" id="cfgConviteAtivo">
+                            <option value="sim">Sim — mostra no site</option>
+                            <option value="nao">Não — esconde do site</option>
+                        </select>
+                    </div>
+                    <div class="input-group">
+                        <label>Desconto de quem convidou (%)</label>
+                        <input type="text" class="input-field" id="cfgConvitePercentual" inputmode="decimal" placeholder="Ex: 30">
+                    </div>
+                    <p style="color: var(--text-muted); font-size: 12px;">Vale de 1% a 90%, só nas pizzas. Mudar a porcentagem vale para créditos novos; quem já ganhou mantém a porcentagem dele. Depois de salvar, toque em "Publicar no Selo10".</p>
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:14px;">
+                        <strong style="font-size:14px;">Créditos de convite</strong>
+                        <button type="button" class="btn-primary" style="width:auto;padding:8px 12px;" onclick="carregarCreditosConvitePDV(true)">Atualizar</button>
+                    </div>
+                    <div id="creditosConviteLista" style="margin-top:10px;font-size:12px;color:var(--text-muted);">Abra esta aba para carregar os créditos.</div>
+                </div>
+                <div class="settings-section">
                     <div class="settings-title">Cupom de desconto</div>
                     <div class="input-group">
                         <label>Cupom ativo</label>
@@ -5974,7 +5995,9 @@
                     precoTresSaboresGrande: 79.90,
                     cupomAtivo: false,
                     cupomCodigo: 'PIZZA10',
-                    cupomDesconto: 0.10
+                    cupomDesconto: 0.10,
+                    conviteAtivo: true,
+                    convitePercentual: 0.30
                 },
                 precoTresSabores: 79.90
             },
@@ -6935,7 +6958,7 @@
                 if (!configAtual.ok && configAtual.status !== 404) { msg('Cardápio publicado, mas as taxas não foram: ' + ghErroLegivel(configAtual.status), true); return; }
                 var baseConfig = (configAtual.ok && configAtual.dados && typeof configAtual.dados === 'object' && !Array.isArray(configAtual.dados)) ? configAtual.dados : {};
                 var cfgSelo10 = garantirSelo10Config();
-                var configConteudo = JSON.stringify(Object.assign({}, baseConfig, { distanciaMaximaKm: distanciaMaximaKmPDV, taxasEntrega: taxasEntregaParaPublicarPDV(), taxaPadrao: null, whatsappNumero: cfgSelo10.whatsappNumero, chavePix: cfgSelo10.chavePix, nomePix: cfgSelo10.nomePix, bancoPix: cfgSelo10.bancoPix, promocaoAtiva: cfgSelo10.promocaoAtiva, promocaoTexto: cfgSelo10.promocaoTexto, precoTresSaboresGrande: cfgSelo10.precoTresSaboresGrande, cupomAtivo: cfgSelo10.cupomAtivo, cupomCodigo: cfgSelo10.cupomCodigo, cupomDesconto: cfgSelo10.cupomDesconto, bordasInativas: (state.bordas || []).filter(function(b){ return !itemAtivo(b); }).map(function(b){ return idBordaSelo10(b.id); }) }), null, 2) + '\n';
+                var configConteudo = JSON.stringify(Object.assign({}, baseConfig, { distanciaMaximaKm: distanciaMaximaKmPDV, taxasEntrega: taxasEntregaParaPublicarPDV(), taxaPadrao: null, whatsappNumero: cfgSelo10.whatsappNumero, chavePix: cfgSelo10.chavePix, nomePix: cfgSelo10.nomePix, bancoPix: cfgSelo10.bancoPix, promocaoAtiva: cfgSelo10.promocaoAtiva, promocaoTexto: cfgSelo10.promocaoTexto, precoTresSaboresGrande: cfgSelo10.precoTresSaboresGrande, cupomAtivo: cfgSelo10.cupomAtivo, cupomCodigo: cfgSelo10.cupomCodigo, cupomDesconto: cfgSelo10.cupomDesconto, conviteAtivo: cfgSelo10.conviteAtivo !== false, convitePercentual: cfgSelo10.convitePercentual, bordasInativas: (state.bordas || []).filter(function(b){ return !itemAtivo(b); }).map(function(b){ return idBordaSelo10(b.id); }) }), null, 2) + '\n';
                 var b64c = btoa(unescape(encodeURIComponent(configConteudo)));
                 var rc = await ghPutArquivo('config.json', b64c, 'Atualizar taxas de entrega pelo PDV', configAtual.ok ? configAtual.sha : null);
                 if (!rc.ok) { msg('Cardápio publicado, mas as taxas não foram: ' + ghErroLegivel(rc.status), true); return; }
@@ -7083,6 +7106,8 @@
                 valorRecebido: (typeof payload.vp === 'number') ? payload.vp : 0,
                 clienteNovo: validarSeloClientePDV(payload.seloCliente) === 'CLIENTE NOVO',
                 clienteSelo: validarSeloClientePDV(payload.seloCliente),
+                convite: sanitizarConvitePDV(payload.convite),
+                descontoConvite: sanitizarDescontoConvitePDV(payload.descontoConvite),
                 pedidoSelo10Id: payload.id || null
             };
             // Cria a comanda pelo MESMO finalizeCurrentOrder da
@@ -7183,6 +7208,161 @@
             return (valor === 'CLIENTE NOVO' || valor === 'CLIENTE FIEL') ? valor : '';
         }
 
+        // ---- Convide e ganhe (PDV) ----
+        // O Selo10 grava convites/convitesUsados/creditosConvite no
+        // Firebase. Aqui o PDV configura, lista os créditos, mostra o
+        // convite/desconto na comanda e devolve o crédito quando uma
+        // comanda que usou desconto é cancelada/excluída.
+        var creditosConvitePorNumeroPDV = {};
+
+        function sanitizarConvitePDV(valor) {
+            if (!valor || typeof valor !== 'object') return null;
+            var codigo = String(valor.codigo || valor.c || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
+            if (!codigo) return null;
+            return {
+                codigo: codigo,
+                donoNumero: normalizarNumeroContatoPDV(valor.donoNumero || valor.dn || ''),
+                donoNome: String(valor.donoNome || valor.dm || '').trim().slice(0, 80)
+            };
+        }
+
+        function sanitizarDescontoConvitePDV(valor) {
+            if (!valor || typeof valor !== 'object') return null;
+            var percentual = Number(valor.percentual !== undefined ? valor.percentual : valor.p);
+            var desconto = Number(valor.valor !== undefined ? valor.valor : valor.v);
+            var creditoId = String(valor.creditoId || valor.id || '').trim().slice(0, 80);
+            if (!creditoId || !isFinite(percentual) || percentual <= 0 || percentual > 0.90 || !isFinite(desconto) || desconto <= 0) return null;
+            return {
+                percentual: Math.round(percentual * 10000) / 10000,
+                valor: Math.round(desconto * 100) / 100,
+                creditoId: creditoId,
+                numero: normalizarNumeroContatoPDV(valor.numero || valor.n || '')
+            };
+        }
+
+        function linhaConvitePDV(convite) {
+            var c = sanitizarConvitePDV(convite);
+            if (!c) return '';
+            return '🎁 Convite: código ' + c.codigo + (c.donoNome ? ' (indicado por ' + c.donoNome + ')' : '');
+        }
+
+        function linhaDescontoConvitePDV(desconto) {
+            var d = sanitizarDescontoConvitePDV(desconto);
+            if (!d) return '';
+            return '🎁 Desconto de convite (' + Math.round(d.percentual * 100) + '% nas pizzas): -' + formatMoney(d.valor);
+        }
+
+        // Devolve o crédito usado por esta comanda (só se ele estiver
+        // marcado como usado por este mesmo pedido). Melhor esforço:
+        // falha de rede não trava o cancelamento da comanda.
+        function devolverCreditoConvitePDV(numero, creditoId, pedidoId) {
+            var num = normalizarNumeroContatoPDV(numero);
+            if (!num || !creditoId || !pedidoId) return Promise.resolve(false);
+            var db = null;
+            try { db = firebaseAppPDV(); } catch (e) { db = null; }
+            if (!db) return Promise.resolve(false);
+            return db.ref('creditosConvite/' + num + '/' + creditoId).transaction(function(atual) {
+                if (!atual || atual.status !== 'usado' || atual.pedidoIdUso !== pedidoId) return atual;
+                var novo = Object.assign({}, atual);
+                novo.status = 'disponivel';
+                novo.pedidoIdUso = '';
+                novo.usadoEm = '';
+                novo.devolvidoEm = new Date().toISOString();
+                return novo;
+            }).then(function(res) {
+                var v = res && res.snapshot ? res.snapshot.val() : null;
+                return !!(v && v.status === 'disponivel');
+            }).catch(function(err) {
+                console.warn('[Convite] Não consegui devolver o crédito:', err);
+                return false;
+            });
+        }
+
+        function devolverCreditoConviteDaComanda(comanda) {
+            if (!comanda) return;
+            var d = sanitizarDescontoConvitePDV(comanda.descontoConvite);
+            if (!d) return;
+            var numero = d.numero || normalizarNumeroContatoPDV(comanda.telefone || '');
+            devolverCreditoConvitePDV(numero, d.creditoId, comanda.pedidoSelo10Id || '');
+        }
+
+        function achatarCreditosConvitePDV(dados) {
+            var lista = [];
+            Object.keys(dados || {}).forEach(function(numero) {
+                var porId = dados[numero] || {};
+                Object.keys(porId).forEach(function(creditoId) {
+                    var c = porId[creditoId] || {};
+                    lista.push({
+                        numero: normalizarNumeroContatoPDV(numero) || numero,
+                        creditoId: creditoId,
+                        donoNome: c.donoNome || '',
+                        percentual: Number(c.percentual) || 0,
+                        status: c.status || '',
+                        amigoNumero: c.amigoNumero || '',
+                        amigoNome: c.amigoNome || '',
+                        criadoEm: c.criadoEm || '',
+                        usadoEm: c.usadoEm || ''
+                    });
+                });
+            });
+            lista.sort(function(a, b) { return String(b.criadoEm || '').localeCompare(String(a.criadoEm || '')); });
+            return lista;
+        }
+
+        function carregarCreditosConvitePDV(avisar) {
+            var el = document.getElementById('creditosConviteLista');
+            if (el) el.innerHTML = 'Carregando créditos...';
+            var db = null;
+            try { db = firebaseAppPDV(); } catch (e) { db = null; }
+            if (!db) {
+                if (el) el.innerHTML = '<span style="color:var(--danger);">Sem conexão com o Firebase agora.</span>';
+                return;
+            }
+            db.ref('creditosConvite').once('value').then(function(snap) {
+                var lista = achatarCreditosConvitePDV((snap && snap.val()) || {});
+                if (!el) return;
+                if (!lista.length) {
+                    el.innerHTML = 'Nenhum crédito de convite ainda. Quando um amigo pedir com o código de um cliente, o crédito aparece aqui.';
+                    return;
+                }
+                var disponiveis = lista.filter(function(c){ return c.status === 'disponivel'; }).length;
+                el.innerHTML = '<div style="margin-bottom:8px;">' + lista.length + ' crédito(s) no total • ' + disponiveis + ' disponível(is)</div>' +
+                    lista.slice(0, 50).map(function(c) {
+                        var pct = Math.round((c.percentual || 0) * 100);
+                        var status = c.status === 'disponivel'
+                            ? '<span style="color:#27AE60;font-weight:700;">Disponível</span>'
+                            : '<span style="color:var(--text-muted);font-weight:700;">Usado</span>';
+                        var data = formatarDataContatoPDV(c.criadoEm);
+                        var amigo = c.amigoNome || (c.amigoNumero ? formatarTelefoneContatoPDV(c.amigoNumero) : '');
+                        return '<div style="background:var(--surface-light);border-radius:var(--radius-sm);padding:10px 12px;margin-bottom:8px;color:var(--text);">' +
+                            '<div style="display:flex;justify-content:space-between;gap:8px;"><b>' + escapeHtml(c.donoNome || 'Cliente') + ' — ' + pct + '%</b>' + status + '</div>' +
+                            '<div style="color:var(--text-muted);margin-top:3px;">' + escapeHtml(formatarTelefoneContatoPDV(c.numero)) +
+                            (amigo ? ' • veio do amigo: ' + escapeHtml(amigo) : '') +
+                            (data ? ' • ' + escapeHtml(data) : '') + '</div></div>';
+                    }).join('') +
+                    (lista.length > 50 ? '<div>Mostrando os 50 mais recentes.</div>' : '');
+            }).catch(function(err) {
+                console.warn('[Convite] Falha ao listar créditos:', err);
+                if (el) el.innerHTML = '<span style="color:var(--danger);">Não consegui carregar os créditos — confira a internet e toque em Atualizar.</span>';
+                if (avisar) showToast('Não consegui carregar os créditos de convite.', 'error');
+            });
+        }
+
+        // Selo 🎁 N nos Contatos: leitura única ao abrir a área.
+        function carregarSelosCreditoContatosPDV() {
+            var db = null;
+            try { db = firebaseAppPDV(); } catch (e) { db = null; }
+            if (!db) return;
+            db.ref('creditosConvite').once('value').then(function(snap) {
+                var mapa = {};
+                achatarCreditosConvitePDV((snap && snap.val()) || {}).forEach(function(c) {
+                    if (c.status === 'disponivel') mapa[c.numero] = (mapa[c.numero] || 0) + 1;
+                });
+                creditosConvitePorNumeroPDV = mapa;
+                renderContatosPDV();
+            }).catch(function() {});
+        }
+
         // Só dígitos, com DDI 55 (mesma regra do Selo10).
         function normalizarNumeroContatoPDV(valor) {
             var d = String(valor || '').replace(/\D/g, '');
@@ -7244,6 +7424,7 @@
 
         function iniciarContatosPDV() {
             try { preencherContatosIniciaisPDV(); } catch (e) {}
+            try { carregarSelosCreditoContatosPDV(); } catch (e) {}
             if (contatosPDVEscutando) { renderContatosPDV(); return; }
             var db = firebaseAppPDV();
             if (!db) {
@@ -7319,6 +7500,7 @@
                         '<div class="contato-numero">' + escapeHtml(formatarTelefoneContatoPDV(c.numero)) + '</div>' +
                         '<div class="contato-meta">' +
                             '<span class="contato-pizzas">🍕 ' + c.pizzas + (c.pizzas === 1 ? ' pizza' : ' pizzas') + '</span>' +
+                            (creditosConvitePorNumeroPDV[c.numero] ? '<span title="Créditos de convite disponíveis">🎁 ' + creditosConvitePorNumeroPDV[c.numero] + '</span>' : '') +
                             '<span>' + c.pedidos + (c.pedidos === 1 ? ' pedido' : ' pedidos') + '</span>' +
                             (dataUltimo ? '<span>Último: ' + escapeHtml(dataUltimo) + '</span>' : '') +
                         '</div>' +
@@ -7926,6 +8108,8 @@
                 obs: pedido.obs || '',
                 cliente: pedido.cliente || { nome: '', telefone: '', endereco: pedido.endereco || '' },
                 seloCliente: validarSeloClientePDV(pedido.seloCliente),
+                convite: sanitizarConvitePDV(pedido.convite),
+                descontoConvite: sanitizarDescontoConvitePDV(pedido.descontoConvite),
                 id: pedido.id || ''
             };
             if (!validarPedidoSelo10(payload)) return null;
@@ -7947,6 +8131,8 @@
                 valorRecebido: (typeof payload.valorPago === 'number') ? payload.valorPago : 0,
                 clienteNovo: validarSeloClientePDV(payload.seloCliente) === 'CLIENTE NOVO',
                 clienteSelo: validarSeloClientePDV(payload.seloCliente),
+                convite: sanitizarConvitePDV(payload.convite),
+                descontoConvite: sanitizarDescontoConvitePDV(payload.descontoConvite),
                 pedidoSelo10Id: payload.id || null
             };
             suprimirImpressaoAutomatica = true;
@@ -9088,6 +9274,10 @@
                 }
             });
             
+            var linhaDescConvite = linhaDescontoConvitePDV(state.pedidoEmAndamento.descontoConvite);
+            if (linhaDescConvite) content += '\n' + linhaDescConvite + '\n';
+            var linhaConv = linhaConvitePDV(state.pedidoEmAndamento.convite);
+            if (linhaConv) content += '\n' + linhaConv + '\n';
             content += '\n------------------------\n';
             content += `TOTAL DO PEDIDO: ${formatMoney(state.pedidoEmAndamento.total)}`;
             
@@ -9141,7 +9331,9 @@
                 telefone: state.pedidoEmAndamento.telefone,
                 nome: state.pedidoEmAndamento.nome,
                 clienteNovo: !!state.pedidoEmAndamento.clienteNovo,
-                clienteSelo: validarSeloClientePDV(state.pedidoEmAndamento.clienteSelo)
+                clienteSelo: validarSeloClientePDV(state.pedidoEmAndamento.clienteSelo),
+                convite: sanitizarConvitePDV(state.pedidoEmAndamento.convite),
+                descontoConvite: sanitizarDescontoConvitePDV(state.pedidoEmAndamento.descontoConvite)
             };
             
             await printComandaOptimized(tempComanda);
@@ -9208,6 +9400,8 @@
                 borda: state.pedidoEmAndamento.borda?.nome || null,
                 clienteNovo: !!state.pedidoEmAndamento.clienteNovo,
                 clienteSelo: validarSeloClientePDV(state.pedidoEmAndamento.clienteSelo),
+                convite: sanitizarConvitePDV(state.pedidoEmAndamento.convite),
+                descontoConvite: sanitizarDescontoConvitePDV(state.pedidoEmAndamento.descontoConvite),
                 pedidoSelo10Id: state.pedidoEmAndamento.pedidoSelo10Id || null,
                 itens: JSON.parse(JSON.stringify(state.pedidoEmAndamento.itens)),
                 endereco: state.pedidoEmAndamento.endereco,
@@ -9229,7 +9423,9 @@
                 borda: null,
                 valorRecebido: 0,
                 clienteNovo: false,
-                clienteSelo: ''
+                clienteSelo: '',
+                convite: null,
+                descontoConvite: null
             };
             
             resetObsRapidas();
@@ -9353,6 +9549,8 @@
                 valorRecebido: payload.vp || 0,
                 clienteNovo: validarSeloClientePDV(payload.sc) === 'CLIENTE NOVO',
                 clienteSelo: validarSeloClientePDV(payload.sc),
+                convite: sanitizarConvitePDV(payload.cv),
+                descontoConvite: sanitizarDescontoConvitePDV(payload.dc),
                 pedidoSelo10Id: codigo
             };
 
@@ -9377,7 +9575,9 @@
                 borda: null,
                 valorRecebido: 0,
                 clienteNovo: false,
-                clienteSelo: ''
+                clienteSelo: '',
+                convite: null,
+                descontoConvite: null
             };
             
             resetObsRapidas();
@@ -9441,7 +9641,7 @@
             if (tabName === 'bebidas') renderBebidasConfig();
             if (tabName === 'bordas') renderBordasConfig();
             if (tabName === 'financeiro') loadFinanceData();
-            if (tabName === 'promocoes') preencherConfigSelo10();
+            if (tabName === 'promocoes') { preencherConfigSelo10(); try { carregarCreditosConvitePDV(false); } catch (e) {} }
         }
 
         // ==========================================
@@ -10006,6 +10206,7 @@
         // Marca o pedido como cancelado no Firebase, para ele nao voltar.
         function cancelarPedidoFirebaseDaComanda(comanda) {
             if (!comanda) return;
+            try { devolverCreditoConviteDaComanda(comanda); } catch (e) {}
             if (comanda.pedidoSelo10Id) marcarPedidoCanceladoLocal(comanda.pedidoSelo10Id);
             var pushId = acharPushIdDaComanda(comanda);
             if (pushId) {
@@ -10070,6 +10271,8 @@
         // Excluir um pedido do histórico (não volta: já está "impresso" no Firebase).
         function deletePedidoHistorico(id) {
             if (!confirm('Excluir este pedido do histórico?')) return;
+            var pedidoExcluido = (state.pedidos || []).find(function(p){ return String(p.id) === String(id); });
+            if (pedidoExcluido) { try { devolverCreditoConviteDaComanda(pedidoExcluido); } catch (e) {} }
             state.pedidos = (state.pedidos || []).filter(function(p){ return String(p.id) !== String(id); });
             saveData();
             loadPedidos();
@@ -10114,6 +10317,7 @@
             var valor = pedidosPeriodo.concat(comandasPeriodo).reduce(function(s, p){ return s + (p.total || 0); }, 0);
             if (!confirm('Excluir ' + total + ' venda(s) deste período (' + formatMoney(valor) + ')?\n\nOs pedidos somem do relatório e dos custos. Relatórios já salvos (Fechar Caixa) não são apagados.')) return;
             comandasPeriodo.forEach(function(c){ cancelarPedidoFirebaseDaComanda(c); });
+            pedidosPeriodo.forEach(function(p){ try { devolverCreditoConviteDaComanda(p); } catch (e) {} });
             state.pedidos = (state.pedidos || []).filter(function(p){ return !noPeriodo(p); });
             state.comandas = (state.comandas || []).filter(function(p){ return !noPeriodo(p); });
             saveData();
@@ -10136,7 +10340,9 @@
                 precoTresSaboresGrande: 79.90,
                 cupomAtivo: false,
                 cupomCodigo: 'PIZZA10',
-                cupomDesconto: 0.10
+                cupomDesconto: 0.10,
+                conviteAtivo: true,
+                convitePercentual: 0.30
             };
         }
         function garantirSelo10Config() {
@@ -10160,6 +10366,8 @@
             if (typeof dados.cupomAtivo === 'boolean') c.cupomAtivo = dados.cupomAtivo;
             if (typeof dados.cupomCodigo === 'string' && dados.cupomCodigo.trim()) c.cupomCodigo = dados.cupomCodigo.trim().toUpperCase();
             if (typeof dados.cupomDesconto === 'number' && !isNaN(dados.cupomDesconto) && dados.cupomDesconto > 0 && dados.cupomDesconto < 1) c.cupomDesconto = dados.cupomDesconto;
+            if (typeof dados.conviteAtivo === 'boolean') c.conviteAtivo = dados.conviteAtivo;
+            if (typeof dados.convitePercentual === 'number' && !isNaN(dados.convitePercentual) && dados.convitePercentual >= 0.01 && dados.convitePercentual <= 0.90) c.convitePercentual = dados.convitePercentual;
         }
         function preencherConfigSelo10() {
             var c = garantirSelo10Config();
@@ -10174,6 +10382,8 @@
             set('cfgSelo10CupomAtivo', c.cupomAtivo ? 'sim' : 'nao');
             set('cfgSelo10CupomCodigo', c.cupomCodigo);
             set('cfgSelo10CupomDesconto', String(Math.round(c.cupomDesconto * 100)));
+            set('cfgConviteAtivo', c.conviteAtivo === false ? 'nao' : 'sim');
+            set('cfgConvitePercentual', String(Math.round((c.convitePercentual || 0.30) * 100)));
         }
         function salvarConfigSelo10() {
             var c = garantirSelo10Config();
@@ -10194,6 +10404,10 @@
             c.cupomCodigo = val('cfgSelo10CupomCodigo').trim().toUpperCase();
             var desc = parseFloat(val('cfgSelo10CupomDesconto').replace(',', '.'));
             if (!isNaN(desc) && desc > 0 && desc < 100) c.cupomDesconto = desc / 100;
+            var convPct = parseFloat(val('cfgConvitePercentual').replace(',', '.'));
+            if (isNaN(convPct) || convPct < 1 || convPct > 90) { showToast('Desconto do convite inválido — use de 1% a 90%', 'error'); return; }
+            c.conviteAtivo = val('cfgConviteAtivo') === 'sim';
+            c.convitePercentual = convPct / 100;
             saveData();
             showToast('Configurações salvas! Toque em "Publicar no Selo10" para mudar o site.');
         }
@@ -10278,7 +10492,10 @@
                 borda: null,
                 valorRecebido: 0,
                 clienteNovo: !!comanda.clienteNovo,
-                clienteSelo: validarSeloClientePDV(comanda.clienteSelo) || (comanda.clienteNovo ? 'CLIENTE NOVO' : '')
+                clienteSelo: validarSeloClientePDV(comanda.clienteSelo) || (comanda.clienteNovo ? 'CLIENTE NOVO' : ''),
+                convite: sanitizarConvitePDV(comanda.convite),
+                descontoConvite: sanitizarDescontoConvitePDV(comanda.descontoConvite),
+                pedidoSelo10Id: comanda.pedidoSelo10Id || null
             };
             
             state.comandas = state.comandas.filter(c => c.id !== id);
@@ -11784,6 +12001,7 @@
                 return;
             }
 
+            (state.comandas || []).forEach(function(c){ try { devolverCreditoConviteDaComanda(c); } catch (e) {} });
             cancelarTodosPedidosFirebase();
             localStorage.removeItem('pizzaria_pdv_pro_data_v3');
             localStorage.removeItem('pizzaria_reports');
@@ -11802,7 +12020,9 @@
                 borda: null,
                 valorRecebido: 0,
                 clienteNovo: false,
-                clienteSelo: ''
+                clienteSelo: '',
+                convite: null,
+                descontoConvite: null
             };
             state.finance = {
                 funcionario: 0,
@@ -14345,7 +14565,9 @@
                         cliente: (p.cliente && p.cliente.nome) || '',
                         itens: resumoItensLista(p.itens),
                         total: (typeof p.total === 'number') ? p.total : 0,
-                        pagamento: pagamentoLabel(p.pagamento)
+                        pagamento: pagamentoLabel(p.pagamento),
+                        descontoConvite: sanitizarDescontoConvitePDV(p.descontoConvite),
+                        telefone: (p.cliente && p.cliente.telefone) || ''
                     });
                 });
                 Object.keys(vendasBalcao).forEach(function(chave) {
@@ -14449,6 +14671,7 @@
             } else {
                 // Online: NÃO remove o registro — marca cancelado (o PDV não
                 // cria comanda para ele depois e some do histórico).
+                try { devolverCreditoConviteDaComanda({ descontoConvite: linha.descontoConvite, pedidoSelo10Id: linha.pedidoId, telefone: linha.telefone }); } catch (e) {}
                 db.ref('pedidos/' + linha.pushId).update({ status: 'cancelado', canceladoEm: new Date().toISOString() }).then(function() {
                     if (linha.pedidoId) { try { marcarPedidoCanceladoLocal(linha.pedidoId); } catch (e) {} }
                     var comanda = (state.comandas || []).find(function(c){ return c.pedidoSelo10Id === linha.pedidoId; });

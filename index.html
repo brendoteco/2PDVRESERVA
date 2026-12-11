@@ -5133,11 +5133,11 @@
                 <div class="settings-section">
                     <div class="settings-title">Taxas de Entrega por Quadra</div>
                     <div style="font-size:12px;color:var(--text-muted);line-height:1.5;margin-bottom:12px;">
-                        A taxa que o cliente vê no site quando digita o endereço. Mude qualquer valor aqui, salve e depois toque em "Publicar no Selo10" para o site atualizar (cerca de 1 minuto). Taxa desativada some do site e da comanda depois de publicar, mas continua aqui para reativar quando quiser.
+                        A taxa que o cliente vê no site quando digita o endereço. Mude qualquer valor aqui e toque em "Publicar no Selo10" — publicar já salva o que estiver digitado — para o site atualizar (cerca de 1 minuto). Taxa desativada some do site e da comanda depois de publicar, mas continua aqui para reativar quando quiser.
                     </div>
                     <div style="margin-bottom:12px;">
                         <label style="font-size:13px;font-weight:700;">Distância máxima de entrega (km)</label>
-                        <input type="number" class="input-field" id="distanciaMaximaKmInput" value="20" step="0.5" min="1" max="100" inputmode="decimal" style="width:110px;margin-top:6px;">
+                        <input type="text" class="input-field" id="distanciaMaximaKmInput" value="20" inputmode="decimal" style="width:110px;margin-top:6px;">
                         <div style="font-size:12px;color:var(--text-muted);line-height:1.5;margin-top:6px;">
                             Pedidos do site para áreas além dessa distância ficam só com Retirada. No PDV, a área além do limite só mostra um aviso — o pedido pode continuar.
                         </div>
@@ -6511,11 +6511,62 @@
                 if (mudouTaxas) localStorage.setItem(TAXAS_EXCLUIDAS_KEY, JSON.stringify(taxasEx));
             } catch(e){}
             salvarCacheTaxasEntregaPDV(res.pendentes === true);
-            try { renderPedidoTaxaGrid(); initTaxaGrid(); renderTaxasConfig(); } catch (e) { console.error(e); }
+            // Não re-renderiza o editor por cima de digitação ainda não
+            // salva (a sincronização pode terminar com o dono já digitando).
+            try { renderPedidoTaxaGrid(); initTaxaGrid(); if (!editorTaxasDivergente()) renderTaxasConfig(); } catch (e) { console.error(e); }
             return true;
         }
 
         // ---- Editor de taxas (Configurações → Taxas de Entrega) ----
+        // Foto do que foi renderizado no editor, para saber se há
+        // digitação ainda não salva. Sem isso, re-renderizar a lista
+        // (trocar de aba, sincronização terminando, "Adicionar Área")
+        // apagava a taxa que o dono estava digitando.
+        var taxasEditorSnapshot = null;
+
+        function lerEditorTaxas() {
+            var areas = document.querySelectorAll('.taxa-area-input');
+            var valores = document.querySelectorAll('.taxa-valor-input');
+            var ativaInputs = document.querySelectorAll('.taxa-ativa-input');
+            var linhas = [];
+            for (var i = 0; i < areas.length; i++) {
+                var bruto = valores[i] ? String(valores[i].value || '').trim() : '';
+                var valor = parseFloat(bruto.replace(',', '.'));
+                linhas.push({ area: String(areas[i].value || '').trim(), valor: isNaN(valor) ? bruto : valor, ativa: !(ativaInputs[i] && ativaInputs[i].value === '0') });
+            }
+            var inputMaxKm = document.getElementById('distanciaMaximaKmInput');
+            var maxBruto = inputMaxKm ? String(inputMaxKm.value || '').trim() : '';
+            var maxKm = parseFloat(maxBruto.replace(',', '.'));
+            return { linhas: linhas, maxKm: isNaN(maxKm) ? maxBruto : maxKm };
+        }
+
+        function editorTaxasDivergente() {
+            var areas = document.querySelectorAll('.taxa-area-input');
+            if (!areas.length && taxasEditorSnapshot == null) return false;
+            if (taxasEditorSnapshot == null) return true;
+            return JSON.stringify(lerEditorTaxas()) !== taxasEditorSnapshot;
+        }
+
+        // Rola até a linha da área e destaca por alguns segundos, para
+        // o dono ver a área que acabou de entrar (a lista é reordenada
+        // ao salvar e a área nova "pulava" para longe).
+        function destacarTaxaConfig(area) {
+            var inputs = document.querySelectorAll('.taxa-area-input');
+            for (var i = 0; i < inputs.length; i++) {
+                if (String(inputs[i].value || '').trim().toLowerCase() !== String(area || '').trim().toLowerCase()) continue;
+                var linha = (inputs[i].closest) ? inputs[i].closest('.cardapio-item') : null;
+                var alvo = linha || inputs[i];
+                if (alvo.scrollIntoView) { try { alvo.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) { alvo.scrollIntoView(); } }
+                if (linha && linha.style) {
+                    var contornoAntes = linha.style.outline || '';
+                    linha.style.outline = '2px solid #25D366';
+                    setTimeout(function(){ linha.style.outline = contornoAntes; }, 2200);
+                }
+                return true;
+            }
+            return false;
+        }
+
         function renderTaxasConfig() {
             var lista = document.getElementById('taxasEntregaList');
             if (!lista) return;
@@ -6527,7 +6578,7 @@
                 return '<div class="cardapio-item' + (ativa ? '' : ' item-inativa') + '" style="margin-bottom:8px;">'
                     + '<div style="display:flex;gap:8px;align-items:center;">'
                     + '<input type="text" class="input-field taxa-area-input" data-i="' + i + '" value="' + escapeHtml(linha.area).replace(/"/g, '&quot;') + '" placeholder="Área (ex.: Q 205)" style="flex:1;min-width:0;">'
-                    + '<input type="number" class="input-field taxa-valor-input" data-i="' + i + '" value="' + linha.valor + '" step="0.01" min="0" inputmode="decimal" placeholder="R$" style="width:96px;">'
+                    + '<input type="text" class="input-field taxa-valor-input" data-i="' + i + '" value="' + linha.valor + '" inputmode="decimal" placeholder="R$" style="width:96px;">'
                     + '<input type="hidden" class="taxa-dist-input" data-i="' + i + '" value="' + (linha.distanciaKm != null ? linha.distanciaKm : '') + '">'
                     + '<input type="hidden" class="taxa-ativa-input" data-i="' + i + '" value="' + (ativa ? '1' : '0') + '">'
                     + '</div>'
@@ -6538,13 +6589,26 @@
                     + '<button class="btn-cardapio btn-cardapio-delete" style="flex:none;" onclick="removerTaxaEntrega(' + i + ')">Excluir</button>'
                     + '</div></div></div>';
             }).join('') || '<div style="font-size:13px;color:var(--text-muted);margin-bottom:10px;">Nenhuma taxa cadastrada. Toque em "Adicionar Área".</div>';
+            // A foto usa a distância máxima SALVA (não a digitada): se o
+            // campo estiver focado com valor novo, ele continua divergente.
+            taxasEditorSnapshot = JSON.stringify({ linhas: lerEditorTaxas().linhas, maxKm: distanciaMaximaKmPDV });
         }
 
         function adicionarTaxaEntrega() {
+            // Salva antes o que estiver digitado: re-renderizar a lista
+            // por cima apagava a taxa que o dono acabou de digitar.
+            // Se estiver inválido/duplicado, avisa e não acrescenta.
+            if (editorTaxasDivergente() && !salvarTaxasEntrega(true)) return;
             taxasEntregaPDV.push({ area: '', valor: 0, distanciaKm: null, ativa: true });
             renderTaxasConfig();
             var inputs = document.querySelectorAll('.taxa-area-input');
-            if (inputs.length) inputs[inputs.length - 1].focus();
+            if (inputs.length) {
+                var novo = inputs[inputs.length - 1];
+                var linhaNova = (novo.closest) ? novo.closest('.cardapio-item') : null;
+                var alvo = linhaNova || novo;
+                if (alvo.scrollIntoView) { try { alvo.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) { alvo.scrollIntoView(); } }
+                novo.focus();
+            }
         }
 
         function removerTaxaEntrega(i) {
@@ -6565,15 +6629,24 @@
             var valores = document.querySelectorAll('.taxa-valor-input');
             var linhas = [];
             var vistas = {};
+            var areasAntes = {};
+            (taxasEntregaPDV || []).forEach(function(l){ if (l && String(l.area || '').trim()) areasAntes[String(l.area).trim().toLowerCase()] = true; });
             var distInputs = document.querySelectorAll('.taxa-dist-input');
             var ativaInputs = document.querySelectorAll('.taxa-ativa-input');
             for (var i = 0; i < areas.length; i++) {
                 var area = (areas[i].value || '').trim();
-                var valor = parseFloat((valores[i].value || '').replace(',', '.'));
-                if (!area) continue;
-                if (isNaN(valor) || valor < 0) { showToast('Valor inválido em "' + area + '". Use um número maior ou igual a zero.', 'error'); return false; }
+                var valorBruto = String(valores[i].value || '').trim();
+                var valor = parseFloat(valorBruto.replace(',', '.'));
+                if (!area) {
+                    // Linha em branco sem valor é só o "Adicionar Área"
+                    // ainda não preenchido. Com valor digitado, faltou o
+                    // nome — avisa em vez de descartar em silêncio.
+                    if (valorBruto && valor !== 0) { showToast('Digite o nome da área da taxa de R$ ' + valorBruto + ' antes de salvar.', 'error'); return false; }
+                    continue;
+                }
+                if (isNaN(valor) || valor < 0) { showToast('Valor inválido em "' + area + '". Use um número maior ou igual a zero (pode usar vírgula, ex.: 7,50).', 'error'); return false; }
                 var chave = area.toLowerCase();
-                if (vistas[chave]) continue;
+                if (vistas[chave]) { showToast('Área duplicada: "' + area + '" aparece duas vezes. Apague ou renomeie uma das linhas — nada foi salvo.', 'error'); return false; }
                 vistas[chave] = true;
                 var distSalva = (distInputs[i] && distInputs[i].value !== '') ? parseFloat(distInputs[i].value) : null;
                 if (distSalva != null && (isNaN(distSalva) || distSalva < 0)) distSalva = null;
@@ -6595,8 +6668,19 @@
             taxasEntregaPDV = linhas;
             linhas.forEach(function(l){ desmarcarTaxaExcluida(l.area); });
             salvarCacheTaxasEntregaPDV(true);
+            taxasEditorSnapshot = JSON.stringify(lerEditorTaxas());
             try { renderPedidoTaxaGrid(); initTaxaGrid(); } catch (e) {}
-            if (!silencioso) { renderTaxasConfig(); showToast('Taxas salvas! Toque em "Publicar no Selo10" para o site atualizar.'); }
+            if (!silencioso) {
+                renderTaxasConfig();
+                showToast('Taxas salvas! Toque em "Publicar no Selo10" para o site atualizar.');
+                // A lista é reordenada ao salvar: rola até a área nova e
+                // destaca, para ele ver que ela entrou.
+                var areaNova = null;
+                for (var j = 0; j < linhas.length; j++) {
+                    if (!areasAntes[linhas[j].area.toLowerCase()]) { areaNova = linhas[j].area; break; }
+                }
+                if (areaNova) destacarTaxaConfig(areaNova);
+            }
             return true;
         }
 
@@ -6748,7 +6832,21 @@
 
         async function publicarCardapioSelo10() {
             var statusEl = document.getElementById('selo10PublishStatus');
-            function msg(t, erro) { if (statusEl) { statusEl.textContent = t; statusEl.style.color = erro ? '#E74C3C' : 'var(--text-muted)'; } }
+            var statusTaxasEl = document.getElementById('taxasPublishStatus');
+            function msg(t, erro) {
+                [statusEl, statusTaxasEl].forEach(function(el){
+                    if (el) { el.textContent = t; el.style.color = erro ? '#E74C3C' : 'var(--text-muted)'; }
+                });
+            }
+            // Publicar salva antes as taxas digitadas: sem isso, taxa
+            // digitada e não salva não ia para o site. Se estiver
+            // inválida/duplicada, aborta sem publicar pela metade.
+            // (Na aba Cardápio, sem digitação nas taxas, não salva nada.)
+            var listaTaxas = document.getElementById('taxasEntregaList');
+            if (listaTaxas && listaTaxas.innerHTML.trim() && editorTaxasDivergente() && !salvarTaxasEntrega(true)) {
+                msg('Não publiquei: corrija as taxas de entrega primeiro (veja o aviso na tela).', true);
+                return;
+            }
             var token = selo10Token();
             if (!token) {
                 msg('Falta o token do GitHub. Abra a página admin do Selo10 (brendoteco.github.io/2SELORESERVA/admin.html), cole o token uma vez e tente de novo.', true);
@@ -9273,6 +9371,13 @@
         }
 
         function showConfigTab(tabName) {
+            // Saindo da aba Taxas com digitação não salva: salva em
+            // silêncio se estiver válido; se estiver inválido, mantém
+            // o digitado na tela para corrigir ao voltar.
+            var abaTaxas = document.getElementById('tab-taxas');
+            if (tabName !== 'taxas' && abaTaxas && abaTaxas.classList.contains('active') && editorTaxasDivergente()) {
+                try { salvarTaxasEntrega(true); } catch (e) {}
+            }
             document.querySelectorAll('#section-config .tab').forEach(t => t.classList.remove('active'));
             document.querySelectorAll('#section-config .tab-content').forEach(t => t.classList.remove('active'));
             
@@ -9280,7 +9385,9 @@
             document.getElementById(`tab-${tabName}`).classList.add('active');
             
             if (tabName === 'cardapio') renderCardapioList();
-            if (tabName === 'taxas') renderTaxasConfig();
+            // Voltando para Taxas: não re-renderiza por cima de
+            // digitação ainda não salva (apagava a área nova).
+            if (tabName === 'taxas' && !editorTaxasDivergente()) renderTaxasConfig();
             if (tabName === 'bebidas') renderBebidasConfig();
             if (tabName === 'bordas') renderBordasConfig();
             if (tabName === 'financeiro') loadFinanceData();

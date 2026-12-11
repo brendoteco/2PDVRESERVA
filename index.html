@@ -5133,7 +5133,7 @@
                 <div class="settings-section">
                     <div class="settings-title">Taxas de Entrega por Quadra</div>
                     <div style="font-size:12px;color:var(--text-muted);line-height:1.5;margin-bottom:12px;">
-                        A taxa que o cliente vê no site quando digita o endereço. Mude qualquer valor aqui, salve e depois toque em "Publicar no Selo10" para o site atualizar (cerca de 1 minuto).
+                        A taxa que o cliente vê no site quando digita o endereço. Mude qualquer valor aqui, salve e depois toque em "Publicar no Selo10" para o site atualizar (cerca de 1 minuto). Taxa desativada some do site e da comanda depois de publicar, mas continua aqui para reativar quando quiser.
                     </div>
                     <div style="margin-bottom:12px;">
                         <label style="font-size:13px;font-weight:700;">Distância máxima de entrega (km)</label>
@@ -6273,7 +6273,63 @@
         // como o cardápio; se não houver internet nem cópia salva,
         // vale a cópia embutida abaixo.
         var TAXAS_ENTREGA_FALLBACK = {"distanciaMaximaKm":20,"taxasEntrega":[{"area":"Q 101","valor":4.0,"distanciaKm":1.0},{"area":"Q 102","valor":4.0,"distanciaKm":0.9},{"area":"Q 103","valor":4.0,"distanciaKm":0.5},{"area":"Q 105","valor":6.0,"distanciaKm":1.3},{"area":"Q 200","valor":6.0,"distanciaKm":1.3},{"area":"Q 202","valor":4.0,"distanciaKm":0.8},{"area":"Q 204","valor":4.0,"distanciaKm":0.4},{"area":"Q 205","valor":4.0,"distanciaKm":0.2},{"area":"Q 206","valor":4.0,"distanciaKm":0.5},{"area":"Q 300","valor":6.0,"distanciaKm":1.2},{"area":"Q 401","valor":4.0,"distanciaKm":1.0},{"area":"Q 402","valor":6.0,"distanciaKm":1.3},{"area":"Q 403","valor":4.0,"distanciaKm":0.5},{"area":"Q 404","valor":4.0,"distanciaKm":0.9},{"area":"Q 405","valor":4.0,"distanciaKm":0.8},{"area":"Q 600","valor":6.0,"distanciaKm":1.5},{"area":"Q 601","valor":6.0,"distanciaKm":1.6},{"area":"Q 602","valor":6.0,"distanciaKm":1.3},{"area":"Q 604","valor":6.0,"distanciaKm":1.3},{"area":"Q 605","valor":6.0,"distanciaKm":1.1},{"area":"Q 801","valor":7.0,"distanciaKm":2.1},{"area":"Q 802","valor":7.0,"distanciaKm":2.3},{"area":"Q 803","valor":7.0,"distanciaKm":2.2},{"area":"Q 804","valor":6.0,"distanciaKm":1.7},{"area":"Riacho Fundo II","valor":6.0,"distanciaKm":1.8},{"area":"Samambaia","valor":9.0,"distanciaKm":4.1},{"area":"Riacho Fundo","valor":15.0,"distanciaKm":5.8},{"area":"Taguatinga","valor":20.0,"distanciaKm":8.2},{"area":"Ceilândia","valor":22.0,"distanciaKm":10.8},{"area":"Núcleo Bandeirante","valor":22.0,"distanciaKm":11.2},{"area":"Gama","valor":22.0,"distanciaKm":12.2},{"area":"Santa Maria","valor":22.0,"distanciaKm":13.5}],"taxaPadrao":null};
-        var taxasEntregaPDV = (TAXAS_ENTREGA_FALLBACK.taxasEntrega || []).map(function(l){ return { area: l.area, valor: l.valor, distanciaKm: (typeof l.distanciaKm === 'number' ? l.distanciaKm : null) }; });
+        var taxasEntregaPDV = (TAXAS_ENTREGA_FALLBACK.taxasEntrega || []).map(function(l){ return { area: l.area, valor: l.valor, distanciaKm: (typeof l.distanciaKm === 'number' ? l.distanciaKm : null), ativa: l.ativa !== false }; });
+        var taxasEntregaAlteracoesPendentes = false;
+
+        function taxaEntregaAtiva(linha) { return !linha || linha.ativa !== false; }
+
+        function taxasEntregaAtivasPDV() {
+            return (taxasEntregaPDV || []).filter(function(l){ return l && String(l.area || '').trim() && taxaEntregaAtiva(l); });
+        }
+
+        // O config.json publicado leva só as taxas ativas (e nenhuma
+        // linha em branco): área desativada some do site, igual pizza
+        // ou bebida desativada some do cardapio.json. A linha completa,
+        // com ativa:false, fica salva neste aparelho para reativar.
+        function taxasEntregaParaPublicarPDV() {
+            var vistas = {};
+            return taxasEntregaAtivasPDV().filter(function(l){
+                var chave = String(l.area).toLowerCase().trim();
+                if (vistas[chave]) return false;
+                vistas[chave] = true;
+                return true;
+            }).map(function(l){ return { area: String(l.area).trim(), valor: l.valor, distanciaKm: (typeof l.distanciaKm === 'number' ? l.distanciaKm : null) }; });
+        }
+
+        function salvarCacheTaxasEntregaPDV(pendentes) {
+            if (typeof pendentes === 'boolean') taxasEntregaAlteracoesPendentes = pendentes;
+            try { localStorage.setItem(SELO10_CONFIG_CACHE_KEY, JSON.stringify({ taxasEntrega: taxasEntregaPDV, taxaPadrao: null, distanciaMaximaKm: distanciaMaximaKmPDV, taxasAlteracoesPendentes: taxasEntregaAlteracoesPendentes })); } catch (e) {}
+        }
+
+        function lerCacheTaxasEntregaPDV() {
+            try {
+                var salvo = localStorage.getItem(SELO10_CONFIG_CACHE_KEY);
+                if (!salvo) return null;
+                var dados = JSON.parse(salvo);
+                var norm = normalizarTaxasEntregaPDV(dados);
+                if (!norm) return null;
+                return { dados: dados, linhas: norm.linhas, distanciaMaximaKm: norm.distanciaMaximaKm, pendentes: dados.taxasAlteracoesPendentes === true };
+            } catch (e) { return null; }
+        }
+
+        // Mescla a tabela publicada (só ativas) com as desativadas
+        // guardadas neste aparelho. Se há alteração local ainda não
+        // publicada, a tabela local inteira vence a sincronização —
+        // recarregar a página não desfaz um desativar/ativar salvo.
+        // Sem pendência, área reativada/publicada em outro aparelho
+        // vence a cópia desativada daqui.
+        function mesclarTaxasEntregaPDV(publicadas, locais, pendentes) {
+            if (pendentes) return (locais || []).slice();
+            var resultado = (publicadas || []).slice();
+            var areas = {};
+            resultado.forEach(function(l){ if (l && l.area) areas[String(l.area).toLowerCase().trim()] = true; });
+            (locais || []).forEach(function(l){
+                if (!l || taxaEntregaAtiva(l) || !String(l.area || '').trim()) return;
+                var chave = String(l.area).toLowerCase().trim();
+                if (!areas[chave]) { resultado.push(l); areas[chave] = true; }
+            });
+            return resultado;
+        }
         // Limite de distância de entrega (km), definido pelo dono em
         // Configurações → Taxas de Entrega (padrão 20 km). O bloqueio
         // vale para o site (cliente); no PDV, área além do limite só
@@ -6391,9 +6447,10 @@
                 return l && typeof l.area === 'string' && l.area.trim() && typeof l.valor === 'number' && !isNaN(l.valor) && l.valor >= 0;
             }).map(function(l){
                 var dist = (typeof l.distanciaKm === 'number' && !isNaN(l.distanciaKm) && l.distanciaKm >= 0) ? Math.round(l.distanciaKm * 10) / 10 : null;
-                return { area: l.area.trim(), valor: l.valor, distanciaKm: dist };
+                return { area: l.area.trim(), valor: l.valor, distanciaKm: dist, ativa: l.ativa !== false };
             });
-            if (!linhas.length) return null;
+            // Tabela vazia é válida (todas as áreas desativadas/excluídas):
+            // não pode cair na cópia embutida e ressuscitar áreas.
             var limite = (typeof dados.distanciaMaximaKm === 'number' && !isNaN(dados.distanciaMaximaKm) && dados.distanciaMaximaKm > 0) ? dados.distanciaMaximaKm : null;
             return { linhas: linhas, distanciaMaximaKm: limite };
         }
@@ -6417,6 +6474,7 @@
         }
 
         async function buscarConfigSelo10() {
+            var cacheTaxas = lerCacheTaxasEntregaPDV();
             for (var i = 0; i < SELO10_CONFIG_URLS.length; i++) {
                 try {
                     var r = await fetch(SELO10_CONFIG_URLS[i], { cache: 'no-store' });
@@ -6424,23 +6482,19 @@
                         var dados = await r.json();
                         var norm = normalizarTaxasEntregaPDV(dados);
                         if (norm) {
-                            if (norm.distanciaMaximaKm != null) distanciaMaximaKmPDV = norm.distanciaMaximaKm;
-                            return { dados: norm.linhas, origem: 'selo10' };
+                            var pendentes = !!(cacheTaxas && cacheTaxas.pendentes);
+                            if (pendentes && cacheTaxas.distanciaMaximaKm != null) distanciaMaximaKmPDV = cacheTaxas.distanciaMaximaKm;
+                            else if (norm.distanciaMaximaKm != null) distanciaMaximaKmPDV = norm.distanciaMaximaKm;
+                            return { dados: mesclarTaxasEntregaPDV(norm.linhas, cacheTaxas ? cacheTaxas.linhas : [], pendentes), origem: 'selo10', pendentes: pendentes };
                         }
                     }
                 } catch (e) { /* tenta a próxima URL */ }
             }
-            try {
-                var salvo = localStorage.getItem(SELO10_CONFIG_CACHE_KEY);
-                if (salvo) {
-                    aplicarConfigSelo10PDV(JSON.parse(salvo));
-                    var normCache = normalizarTaxasEntregaPDV(JSON.parse(salvo));
-                    if (normCache) {
-                        if (normCache.distanciaMaximaKm != null) distanciaMaximaKmPDV = normCache.distanciaMaximaKm;
-                        return { dados: normCache.linhas, origem: 'cache' };
-                    }
-                }
-            } catch (e) {}
+            if (cacheTaxas) {
+                aplicarConfigSelo10PDV(cacheTaxas.dados);
+                if (cacheTaxas.distanciaMaximaKm != null) distanciaMaximaKmPDV = cacheTaxas.distanciaMaximaKm;
+                return { dados: cacheTaxas.linhas, origem: 'cache', pendentes: cacheTaxas.pendentes };
+            }
             return { dados: null, origem: 'offline' };
         }
 
@@ -6456,7 +6510,7 @@
                 Object.keys(taxasEx).forEach(function(a){ if (!areasNoSite[a]) { delete taxasEx[a]; mudouTaxas = true; } });
                 if (mudouTaxas) localStorage.setItem(TAXAS_EXCLUIDAS_KEY, JSON.stringify(taxasEx));
             } catch(e){}
-            try { localStorage.setItem(SELO10_CONFIG_CACHE_KEY, JSON.stringify({ taxasEntrega: taxasEntregaPDV, taxaPadrao: null, distanciaMaximaKm: distanciaMaximaKmPDV })); } catch (e) {}
+            salvarCacheTaxasEntregaPDV(res.pendentes === true);
             try { renderPedidoTaxaGrid(); initTaxaGrid(); renderTaxasConfig(); } catch (e) { console.error(e); }
             return true;
         }
@@ -6469,19 +6523,25 @@
             if (inputMaxKm && document.activeElement !== inputMaxKm) inputMaxKm.value = distanciaMaximaKmPDV;
             lista.innerHTML = (taxasEntregaPDV || []).map(function(linha, i){
                 var distTxt = (linha.distanciaKm != null) ? ('≈ ' + formatarKmPDV(linha.distanciaKm)) : 'distância não informada';
-                return '<div class="cardapio-item" style="margin-bottom:8px;">'
+                var ativa = taxaEntregaAtiva(linha);
+                return '<div class="cardapio-item' + (ativa ? '' : ' item-inativa') + '" style="margin-bottom:8px;">'
                     + '<div style="display:flex;gap:8px;align-items:center;">'
                     + '<input type="text" class="input-field taxa-area-input" data-i="' + i + '" value="' + escapeHtml(linha.area).replace(/"/g, '&quot;') + '" placeholder="Área (ex.: Q 205)" style="flex:1;min-width:0;">'
                     + '<input type="number" class="input-field taxa-valor-input" data-i="' + i + '" value="' + linha.valor + '" step="0.01" min="0" inputmode="decimal" placeholder="R$" style="width:96px;">'
                     + '<input type="hidden" class="taxa-dist-input" data-i="' + i + '" value="' + (linha.distanciaKm != null ? linha.distanciaKm : '') + '">'
-                    + '<button class="btn-cardapio btn-cardapio-delete" onclick="removerTaxaEntrega(' + i + ')">Excluir</button>'
+                    + '<input type="hidden" class="taxa-ativa-input" data-i="' + i + '" value="' + (ativa ? '1' : '0') + '">'
                     + '</div>'
-                    + '<div style="font-size:11px;color:var(--text-muted);margin-top:4px;">Distância da Q 205: ' + distTxt + '</div></div>';
+                    + '<div style="display:flex;gap:8px;align-items:center;justify-content:space-between;margin-top:6px;">'
+                    + '<div style="font-size:11px;color:var(--text-muted);">Distância da Q 205: ' + distTxt + (ativa ? '' : '<span class="selo-inativa">Desativada</span>') + '</div>'
+                    + '<div style="display:flex;gap:8px;">'
+                    + '<button class="btn-cardapio ' + (ativa ? 'btn-cardapio-desativar' : 'btn-cardapio-ativar') + '" style="flex:none;" onclick="toggleTaxaEntregaAtiva(' + i + ')">' + (ativa ? 'Desativar' : 'Ativar') + '</button>'
+                    + '<button class="btn-cardapio btn-cardapio-delete" style="flex:none;" onclick="removerTaxaEntrega(' + i + ')">Excluir</button>'
+                    + '</div></div></div>';
             }).join('') || '<div style="font-size:13px;color:var(--text-muted);margin-bottom:10px;">Nenhuma taxa cadastrada. Toque em "Adicionar Área".</div>';
         }
 
         function adicionarTaxaEntrega() {
-            taxasEntregaPDV.push({ area: '', valor: 0, distanciaKm: null });
+            taxasEntregaPDV.push({ area: '', valor: 0, distanciaKm: null, ativa: true });
             renderTaxasConfig();
             var inputs = document.querySelectorAll('.taxa-area-input');
             if (inputs.length) inputs[inputs.length - 1].focus();
@@ -6494,7 +6554,7 @@
             if (!salvarTaxasEntrega(true)) return;
             marcarTaxaExcluida(area);
             taxasEntregaPDV = taxasEntregaPDV.filter(function(l){ return l.area.toLowerCase() !== area.toLowerCase(); });
-            try { localStorage.setItem(SELO10_CONFIG_CACHE_KEY, JSON.stringify({ taxasEntrega: taxasEntregaPDV, taxaPadrao: null, distanciaMaximaKm: distanciaMaximaKmPDV })); } catch (e) {}
+            salvarCacheTaxasEntregaPDV(true);
             renderTaxasConfig();
             try { renderPedidoTaxaGrid(); initTaxaGrid(); } catch (e) {}
             showToast('Taxa excluída. Toque em "Publicar no Selo10" para o site atualizar.');
@@ -6506,6 +6566,7 @@
             var linhas = [];
             var vistas = {};
             var distInputs = document.querySelectorAll('.taxa-dist-input');
+            var ativaInputs = document.querySelectorAll('.taxa-ativa-input');
             for (var i = 0; i < areas.length; i++) {
                 var area = (areas[i].value || '').trim();
                 var valor = parseFloat((valores[i].value || '').replace(',', '.'));
@@ -6516,7 +6577,7 @@
                 vistas[chave] = true;
                 var distSalva = (distInputs[i] && distInputs[i].value !== '') ? parseFloat(distInputs[i].value) : null;
                 if (distSalva != null && (isNaN(distSalva) || distSalva < 0)) distSalva = null;
-                linhas.push({ area: area, valor: Math.round(valor * 100) / 100, distanciaKm: distSalva });
+                linhas.push({ area: area, valor: Math.round(valor * 100) / 100, distanciaKm: distSalva, ativa: !(ativaInputs[i] && ativaInputs[i].value === '0') });
             }
             var inputMaxKm = document.getElementById('distanciaMaximaKmInput');
             if (inputMaxKm) {
@@ -6533,10 +6594,26 @@
             });
             taxasEntregaPDV = linhas;
             linhas.forEach(function(l){ desmarcarTaxaExcluida(l.area); });
-            try { localStorage.setItem(SELO10_CONFIG_CACHE_KEY, JSON.stringify({ taxasEntrega: taxasEntregaPDV, taxaPadrao: null, distanciaMaximaKm: distanciaMaximaKmPDV })); } catch (e) {}
+            salvarCacheTaxasEntregaPDV(true);
             try { renderPedidoTaxaGrid(); initTaxaGrid(); } catch (e) {}
             if (!silencioso) { renderTaxasConfig(); showToast('Taxas salvas! Toque em "Publicar no Selo10" para o site atualizar.'); }
             return true;
+        }
+
+        function toggleTaxaEntregaAtiva(i) {
+            var inputs = document.querySelectorAll('.taxa-area-input');
+            var area = inputs[i] ? (inputs[i].value || '').trim() : '';
+            if (!area) { showToast('Digite a área antes de ativar/desativar.', 'error'); return; }
+            // Salva primeiro o que estiver digitado (a tabela é ordenada
+            // ao salvar), depois alterna pela área.
+            if (!salvarTaxasEntrega(true)) return;
+            var linha = (taxasEntregaPDV || []).find(function(l){ return String(l.area).toLowerCase().trim() === area.toLowerCase(); });
+            if (!linha) return;
+            linha.ativa = !taxaEntregaAtiva(linha);
+            salvarCacheTaxasEntregaPDV(true);
+            renderTaxasConfig();
+            try { renderPedidoTaxaGrid(); initTaxaGrid(); } catch (e) {}
+            showToast(taxaEntregaAtiva(linha) ? 'Taxa de "' + linha.area + '" ativada! Toque em "Publicar no Selo10" para voltar ao site.' : 'Taxa de "' + linha.area + '" desativada! Toque em "Publicar no Selo10" para sumir do site.');
         }
 
         // ---- GitHub (mesmo token da página admin do Selo10) ----
@@ -6710,10 +6787,11 @@
                 if (!configAtual.ok && configAtual.status !== 404) { msg('Cardápio publicado, mas as taxas não foram: ' + ghErroLegivel(configAtual.status), true); return; }
                 var baseConfig = (configAtual.ok && configAtual.dados && typeof configAtual.dados === 'object' && !Array.isArray(configAtual.dados)) ? configAtual.dados : {};
                 var cfgSelo10 = garantirSelo10Config();
-                var configConteudo = JSON.stringify(Object.assign({}, baseConfig, { distanciaMaximaKm: distanciaMaximaKmPDV, taxasEntrega: (taxasEntregaPDV || []).map(function(l){ return { area: l.area, valor: l.valor, distanciaKm: (typeof l.distanciaKm === 'number' ? l.distanciaKm : null) }; }), taxaPadrao: null, whatsappNumero: cfgSelo10.whatsappNumero, chavePix: cfgSelo10.chavePix, nomePix: cfgSelo10.nomePix, bancoPix: cfgSelo10.bancoPix, promocaoAtiva: cfgSelo10.promocaoAtiva, promocaoTexto: cfgSelo10.promocaoTexto, precoTresSaboresGrande: cfgSelo10.precoTresSaboresGrande, cupomAtivo: cfgSelo10.cupomAtivo, cupomCodigo: cfgSelo10.cupomCodigo, cupomDesconto: cfgSelo10.cupomDesconto, bordasInativas: (state.bordas || []).filter(function(b){ return !itemAtivo(b); }).map(function(b){ return idBordaSelo10(b.id); }) }), null, 2) + '\n';
+                var configConteudo = JSON.stringify(Object.assign({}, baseConfig, { distanciaMaximaKm: distanciaMaximaKmPDV, taxasEntrega: taxasEntregaParaPublicarPDV(), taxaPadrao: null, whatsappNumero: cfgSelo10.whatsappNumero, chavePix: cfgSelo10.chavePix, nomePix: cfgSelo10.nomePix, bancoPix: cfgSelo10.bancoPix, promocaoAtiva: cfgSelo10.promocaoAtiva, promocaoTexto: cfgSelo10.promocaoTexto, precoTresSaboresGrande: cfgSelo10.precoTresSaboresGrande, cupomAtivo: cfgSelo10.cupomAtivo, cupomCodigo: cfgSelo10.cupomCodigo, cupomDesconto: cfgSelo10.cupomDesconto, bordasInativas: (state.bordas || []).filter(function(b){ return !itemAtivo(b); }).map(function(b){ return idBordaSelo10(b.id); }) }), null, 2) + '\n';
                 var b64c = btoa(unescape(encodeURIComponent(configConteudo)));
                 var rc = await ghPutArquivo('config.json', b64c, 'Atualizar taxas de entrega pelo PDV', configAtual.ok ? configAtual.sha : null);
                 if (!rc.ok) { msg('Cardápio publicado, mas as taxas não foram: ' + ghErroLegivel(rc.status), true); return; }
+                salvarCacheTaxasEntregaPDV(false);
                 msg('Publicado! Cardápio e taxas no ar em cerca de 1 minuto.');
                 showToast('Cardápio e taxas publicados no Selo10!');
             } catch (e) {
@@ -8706,7 +8784,7 @@
             // Botões a partir da tabela de taxas (Configurações →
             // Taxas de Entrega). Sem tabela carregada, volta aos
             // valores R$ 0–25 de antes.
-            var linhasTaxa = (typeof taxasEntregaPDV !== 'undefined' && taxasEntregaPDV && taxasEntregaPDV.length) ? taxasEntregaPDV : null;
+            var linhasTaxa = (typeof taxasEntregaPDV !== 'undefined' && taxasEntregaPDV && taxasEntregaPDV.length) ? taxasEntregaAtivasPDV() : null;
             function addTaxaBtn(rotulo, valor, area) {
                 const btn = document.createElement('button');
                 btn.className = 'pedido-taxa-btn';
@@ -10343,7 +10421,7 @@
             // Botões a partir da tabela de taxas (Configurações →
             // Taxas de Entrega). Sem tabela carregada, volta aos
             // valores R$ 1–25 de antes.
-            var linhasTaxa = (typeof taxasEntregaPDV !== 'undefined' && taxasEntregaPDV && taxasEntregaPDV.length) ? taxasEntregaPDV : null;
+            var linhasTaxa = (typeof taxasEntregaPDV !== 'undefined' && taxasEntregaPDV && taxasEntregaPDV.length) ? taxasEntregaAtivasPDV() : null;
             function addTaxaBtn(rotulo, valor, area) {
                 const btn = document.createElement('button');
                 btn.className = 'taxa-btn';
@@ -12058,7 +12136,12 @@
                 timestamp: new Date().toISOString(),
                 state: state,
                 reports: JSON.parse(localStorage.getItem('pizzaria_reports') || '[]'),
-                custos: JSON.parse(localStorage.getItem('pizzaria_custos_v1') || '{}')
+                custos: JSON.parse(localStorage.getItem('pizzaria_custos_v1') || '{}'),
+                configTaxasEntrega: {
+                    taxasEntrega: taxasEntregaPDV,
+                    distanciaMaximaKm: distanciaMaximaKmPDV,
+                    taxasAlteracoesPendentes: taxasEntregaAlteracoesPendentes
+                }
             };
 
             const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
@@ -12104,6 +12187,17 @@
 
                         if (data.custos && Object.keys(data.custos).length > 0) {
                             localStorage.setItem('pizzaria_custos_v1', JSON.stringify(data.custos));
+                        }
+
+                        if (data.configTaxasEntrega && Array.isArray(data.configTaxasEntrega.taxasEntrega)) {
+                            var normTaxasBackup = normalizarTaxasEntregaPDV(data.configTaxasEntrega);
+                            if (normTaxasBackup) {
+                                taxasEntregaPDV = normTaxasBackup.linhas;
+                                if (normTaxasBackup.distanciaMaximaKm != null) distanciaMaximaKmPDV = normTaxasBackup.distanciaMaximaKm;
+                                // Restauração explícita vence a sincronização
+                                // até o Bruno publicar de novo.
+                                salvarCacheTaxasEntregaPDV(true);
+                            }
                         }
 
                         saveData();
@@ -14672,7 +14766,8 @@
                 'pizzaria_reports',
                 'pizzaria_custos_v1',
                 'pizzaria_meta_lucro_v1',
-                'pizzaria_last_backup'
+                'pizzaria_last_backup',
+                'pp_config_selo10_v1'
             ];
 
             // 1) Solicita armazenamento persistente ao navegador
@@ -14772,7 +14867,12 @@
                         timestamp: agora.toISOString(),
                         state: state,
                         reports: JSON.parse(localStorage.getItem('pizzaria_reports') || '[]'),
-                        custos: JSON.parse(localStorage.getItem('pizzaria_custos_v1') || '{}')
+                        custos: JSON.parse(localStorage.getItem('pizzaria_custos_v1') || '{}'),
+                        configTaxasEntrega: (typeof taxasEntregaPDV !== 'undefined') ? {
+                            taxasEntrega: taxasEntregaPDV,
+                            distanciaMaximaKm: distanciaMaximaKmPDV,
+                            taxasAlteracoesPendentes: taxasEntregaAlteracoesPendentes
+                        } : null
                     };
 
                     const blob = new Blob([JSON.stringify(dados, null, 2)], { type: 'application/json' });

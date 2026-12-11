@@ -185,8 +185,8 @@
             display: flex;
             flex-direction: column;
             align-items: center;
-            gap: 4px;
-            padding: 5px;
+            gap: 3px;
+            padding: 4px 2px;
             color: var(--text-muted);
             text-decoration: none;
             font-size: 10px;
@@ -200,10 +200,29 @@
         .nav-item {
             min-width: 0;
             font-size: 9px;
+            position: relative;
         }
 
         .nav-item i {
-            font-size: 18px;
+            font-size: 16px;
+        }
+
+        /* Selo de contagem na navegação (Agenda: aguardando comprovante) */
+        .nav-badge {
+            position: absolute;
+            top: 0;
+            right: calc(50% - 22px);
+            background: var(--danger);
+            color: #fff;
+            font-size: 9px;
+            font-weight: 800;
+            min-width: 16px;
+            height: 16px;
+            padding: 0 4px;
+            border-radius: 999px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
         }
 
         /* Contatos de clientes (nuvem) */
@@ -235,6 +254,107 @@
             border-radius: 999px;
         }
         .contato-whatsapp i { font-size: 17px; }
+
+        /* Agenda — agendamentos e eventos (nuvem) */
+        .agenda-grupo-titulo {
+            font-size: 13px;
+            font-weight: 800;
+            color: var(--accent);
+            margin: 16px 0 8px;
+        }
+        .agenda-card {
+            background: var(--surface-light);
+            border-radius: var(--radius-sm);
+            padding: 12px;
+            margin-bottom: 10px;
+        }
+        .agenda-card.cancelado { opacity: .55; }
+        .agenda-topo {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 6px;
+            margin-bottom: 6px;
+        }
+        .agenda-tipo { font-size: 13px; font-weight: 800; }
+        .agenda-cod {
+            font-size: 11px;
+            font-weight: 700;
+            background: var(--surface-hover);
+            border-radius: 6px;
+            padding: 2px 7px;
+        }
+        .agenda-status {
+            margin-left: auto;
+            font-size: 11px;
+            font-weight: 800;
+            border-radius: 999px;
+            padding: 3px 9px;
+            white-space: nowrap;
+        }
+        .agenda-status.aguardando { background: rgba(243,156,18,.2); color: var(--warning); }
+        .agenda-status.confirmado { background: rgba(39,174,96,.18); color: var(--success); }
+        .agenda-status.cancelado { background: rgba(231,76,60,.18); color: var(--danger); }
+        .agenda-nome { font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
+        .agenda-selo {
+            font-size: 10px;
+            font-weight: 800;
+            color: var(--accent);
+            border: 1px solid var(--accent);
+            border-radius: 999px;
+            padding: 2px 8px;
+            vertical-align: middle;
+            white-space: nowrap;
+        }
+        .agenda-meta { font-size: 12.5px; color: var(--text-muted); margin-top: 3px; overflow-wrap: anywhere; }
+        .agenda-itens { margin-top: 8px; border-top: 1px dashed var(--surface-hover); padding-top: 8px; }
+        .agenda-item {
+            display: flex;
+            justify-content: space-between;
+            gap: 10px;
+            font-size: 12.5px;
+            margin-bottom: 4px;
+        }
+        .agenda-item span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+        .agenda-item b { white-space: nowrap; }
+        .agenda-total {
+            display: flex;
+            justify-content: space-between;
+            font-size: 14px;
+            font-weight: 800;
+            color: var(--accent);
+            border-top: 1px dashed var(--surface-hover);
+            margin-top: 6px;
+            padding-top: 8px;
+        }
+        .agenda-acoes {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-top: 10px;
+        }
+        .agenda-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            background: var(--surface-hover);
+            color: var(--text);
+            border: none;
+            border-radius: 999px;
+            font-family: 'Poppins', sans-serif;
+            font-size: 12px;
+            font-weight: 700;
+            padding: 9px 13px;
+            cursor: pointer;
+            text-decoration: none;
+        }
+        .agenda-btn:active { transform: scale(0.97); }
+        .agenda-btn[disabled] { opacity: .55; cursor: default; }
+        .agenda-btn.ok { background: var(--success); color: #fff; }
+        .agenda-btn.comanda { background: var(--primary); color: #fff; }
+        .agenda-btn.whats { background: #25D366; color: #fff; }
+        .agenda-btn.cancel { background: rgba(243,156,18,.2); color: var(--warning); }
+        .agenda-btn.del { background: rgba(231,76,60,.15); color: var(--danger); }
         
         .nav-item.active {
             color: var(--primary);
@@ -5283,6 +5403,22 @@
             </div>
         </section>
 
+        <!-- AGENDA SECTION -->
+        <section class="section" id="section-agenda">
+            <div class="settings-section">
+                <div class="settings-title"><i class="fas fa-calendar-check" style="color:var(--primary);margin-right:8px;"></i>📅 Agenda</div>
+                <p style="color:var(--text-muted);font-size:12px;margin-bottom:12px;">
+                    Agendamentos e eventos feitos pelo Selo10, guardados na nuvem. Eles ficam esperando aqui mesmo com o PDV fechado na hora do agendamento. Confira o comprovante do Pix no WhatsApp e toque em Confirmar.
+                </p>
+                <div id="agendaResumo" style="font-size:12px;color:var(--text-muted);margin:10px 0;"></div>
+                <div id="agendaLista">
+                    <div class="empty-state" style="padding:24px 0;">
+                        <p style="color:var(--text-muted);font-size:12px;">Carregando agendamentos...</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
     </main>
 
     <!-- Bottom Navigation -->
@@ -5294,6 +5430,11 @@
         <button class="nav-item" onclick="showSection('pedidos')" id="nav-pedidos">
             <i class="fas fa-list-alt"></i>
             <span>Pedidos</span>
+        </button>
+        <button class="nav-item" onclick="showSection('agenda')" id="nav-agenda">
+            <i class="fas fa-calendar-check"></i>
+            <span>Agenda</span>
+            <span class="nav-badge" id="navAgendaBadge" style="display:none;">0</span>
         </button>
         <button class="nav-item" onclick="showSection('contatos')" id="nav-contatos">
             <i class="fas fa-users"></i>
@@ -7045,6 +7186,420 @@
             });
         }
 
+        // ==========================================
+        // AGENDA — AGENDAMENTOS E EVENTOS (nuvem)
+        // O Selo10 grava cada agendamento/evento em
+        // `agendamentos/<chave>` (status "aguardando comprovante").
+        // Aqui o PDV ouve ao vivo desde a abertura da página: o que
+        // já estava na nuvem aparece na lista (a fila esperando ele
+        // abrir, igual aos pedidos, sem bip em massa); agendamento
+        // novo com o PDV aberto bipa e avisa. Confirmar, cancelar,
+        // excluir e marcar a comanda gravam no Firebase e valem nos
+        // dois PDVs. SEM impressão automática na chegada:
+        // agendamento é para outro dia e não pode imprimir no meio
+        // das comandas de hoje.
+        // ==========================================
+        var agendamentosPDVAtual = {};
+        var agendamentosPDVEscutando = false;
+        var agendamentosPDVErro = '';
+        var agendamentosCargaInicialFeita = false;
+
+        function iniciarAgendaPDV() {
+            if (agendamentosPDVEscutando) { renderAgendaPDV(); return; }
+            var db = firebaseAppPDV();
+            if (!db) {
+                agendamentosPDVErro = 'Sem conexão com o Firebase agora — confira a internet e abra a Agenda de novo.';
+                renderAgendaPDV();
+                return;
+            }
+            agendamentosPDVEscutando = true;
+            var ref = db.ref('agendamentos');
+            ref.on('child_added', function(snap) {
+                var ag = snap && snap.val();
+                if (!ag || typeof ag !== 'object') return;
+                var jaConhecido = !!agendamentosPDVAtual[snap.key];
+                agendamentosPDVAtual[snap.key] = ag;
+                agendamentosPDVErro = '';
+                atualizarBadgeAgendaPDV();
+                renderAgendaPDV();
+                // Novo de verdade (depois da carga inicial): bip + aviso.
+                if (agendamentosCargaInicialFeita && !jaConhecido) {
+                    biparAlertaFirebase();
+                    showToast((ag.modo === 'evento' ? '🎉 Evento ' : '📅 Agendamento ') + (ag.cod || '') +
+                        ' de ' + (ag.nome || 'cliente') + ' para ' + formatarDiaAgendaPDV(ag.dia) +
+                        ' às ' + (ag.hora || '') + ' — aguardando comprovante.');
+                }
+            }, function(err) {
+                console.warn('[Agenda] Falha ao ouvir agendamentos:', err);
+                agendamentosPDVEscutando = false;
+                agendamentosPDVErro = 'Não consegui carregar os agendamentos — confira a internet e abra a Agenda de novo.';
+                renderAgendaPDV();
+            });
+            ref.on('child_changed', function(snap) {
+                var ag = snap && snap.val();
+                if (!ag || typeof ag !== 'object') return;
+                agendamentosPDVAtual[snap.key] = ag;
+                atualizarBadgeAgendaPDV();
+                renderAgendaPDV();
+            });
+            ref.on('child_removed', function(snap) {
+                if (snap && agendamentosPDVAtual[snap.key]) delete agendamentosPDVAtual[snap.key];
+                atualizarBadgeAgendaPDV();
+                renderAgendaPDV();
+            });
+            // O once('value') resolve depois do replay inicial dos
+            // child_added: a partir daí, child_added é agendamento novo.
+            ref.once('value').then(function() {
+                agendamentosCargaInicialFeita = true;
+                atualizarBadgeAgendaPDV();
+                renderAgendaPDV();
+            }).catch(function() { agendamentosCargaInicialFeita = true; });
+            renderAgendaPDV();
+        }
+
+        function hojeBrasiliaAgendaPDV() {
+            return diaBrasiliaDeData(new Date());
+        }
+
+        function formatarDiaAgendaPDV(dia) {
+            var p = String(dia || '').split('-');
+            if (p.length !== 3) return String(dia || '');
+            var d = new Date(+p[0], +p[1] - 1, +p[2]);
+            var dias = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+            return dias[d.getDay()] + ', ' + p[2] + '/' + p[1] + '/' + p[0];
+        }
+
+        // Badge da Agenda: quantos estão aguardando comprovante de
+        // hoje em diante (dia de Brasília). Passado aguardando não
+        // conta no badge — já venceu; continua na lista, nos passados.
+        function contarBadgeAgendaPDV() {
+            var hoje = hojeBrasiliaAgendaPDV();
+            return Object.keys(agendamentosPDVAtual || {}).filter(function(chave) {
+                var ag = agendamentosPDVAtual[chave] || {};
+                return ag.status === 'aguardando comprovante' && String(ag.dia || '') >= hoje;
+            }).length;
+        }
+
+        function atualizarBadgeAgendaPDV() {
+            var badge = document.getElementById('navAgendaBadge');
+            if (!badge) return;
+            var n = contarBadgeAgendaPDV();
+            badge.textContent = n > 99 ? '99+' : String(n);
+            badge.style.display = n > 0 ? 'flex' : 'none';
+        }
+
+        // Próximos (hoje em diante) primeiro, por dia+hora; passados
+        // depois, do mais recente para o mais antigo; cancelados no
+        // fim da lista, marcados.
+        function ordenarAgendamentosPDV(mapa, hoje) {
+            var lista = Object.keys(mapa || {}).map(function(chave) {
+                var ag = Object.assign({}, mapa[chave] || {});
+                ag._chave = chave;
+                return ag;
+            });
+            var ordem = function(ag) { return String(ag.dia || '') + ' ' + String(ag.hora || ''); };
+            var proximos = lista.filter(function(ag) { return ag.status !== 'cancelado' && String(ag.dia || '') >= hoje; })
+                .sort(function(a, b) { return ordem(a).localeCompare(ordem(b)); });
+            var passados = lista.filter(function(ag) { return ag.status !== 'cancelado' && String(ag.dia || '') < hoje; })
+                .sort(function(a, b) { return ordem(b).localeCompare(ordem(a)); });
+            var cancelados = lista.filter(function(ag) { return ag.status === 'cancelado'; })
+                .sort(function(a, b) { return ordem(b).localeCompare(ordem(a)); });
+            return { proximos: proximos, passados: passados, cancelados: cancelados };
+        }
+
+        function statusAgendaPDV(ag) {
+            if (ag.status === 'confirmado') return { texto: '✅ Confirmado', classe: 'confirmado' };
+            if (ag.status === 'cancelado') return { texto: '❌ Cancelado', classe: 'cancelado' };
+            return { texto: '⏳ Aguardando comprovante', classe: 'aguardando' };
+        }
+
+        // A chave vai no onclick codificada (nunca quebra o HTML/JS).
+        function chaveAttrAgendaPDV(chave) {
+            return encodeURIComponent(String(chave || '')).replace(/'/g, '%27');
+        }
+
+        function cartaoAgendamentoPDV(ag) {
+            var chave = chaveAttrAgendaPDV(ag._chave);
+            var evento = ag.modo === 'evento';
+            var st = statusAgendaPDV(ag);
+            var selo = validarSeloClientePDV(ag.seloCliente);
+            var numero = normalizarNumeroContatoPDV(ag.tel);
+            var itensHtml = (Array.isArray(ag.itens) ? ag.itens : []).map(function(it) {
+                return '<div class="agenda-item"><span>' + escapeHtml(it.txt || '') + '</span><b>' + formatMoney(it.sub || 0) + '</b></div>';
+            }).join('');
+            var acoes = '';
+            if (ag.status === 'aguardando comprovante') {
+                acoes += '<button class="agenda-btn ok" onclick="confirmarAgendamentoPDV(\'' + chave + '\')">✅ Confirmar</button>';
+            }
+            acoes += '<button class="agenda-btn" onclick="imprimirAgendamentoPDV(\'' + chave + '\')">🖨️ Imprimir</button>';
+            if (ag.comandaCriada) {
+                acoes += '<button class="agenda-btn" disabled>🧾 Comanda #' + String(ag.comandaNumero || '?').padStart(3, '0') + ' criada</button>';
+            } else if (ag.status !== 'cancelado') {
+                acoes += '<button class="agenda-btn comanda" onclick="criarComandaAgendamentoPDV(\'' + chave + '\')">🧾 Criar comanda</button>';
+            }
+            if (ag.status !== 'cancelado') {
+                acoes += '<button class="agenda-btn cancel" onclick="cancelarAgendamentoPDV(\'' + chave + '\')">❌ Cancelar</button>';
+            }
+            acoes += '<button class="agenda-btn del" onclick="excluirAgendamentoPDV(\'' + chave + '\')">🗑️ Excluir</button>';
+            return '<div class="agenda-card' + (ag.status === 'cancelado' ? ' cancelado' : '') + '">' +
+                '<div class="agenda-topo">' +
+                    '<span class="agenda-tipo">' + (evento ? '🎉 Evento' : '📅 Agendamento') + '</span>' +
+                    '<span class="agenda-cod">' + escapeHtml(ag.cod || '') + '</span>' +
+                    '<span class="agenda-status ' + st.classe + '">' + st.texto + '</span>' +
+                '</div>' +
+                '<div class="agenda-nome">' + escapeHtml(ag.nome || 'Sem nome') +
+                    (selo ? ' <span class="agenda-selo">' + selo + '</span>' : '') + '</div>' +
+                '<div class="agenda-meta">📅 ' + escapeHtml(formatarDiaAgendaPDV(ag.dia)) + ' às ' + escapeHtml(ag.hora || '') +
+                    ' • ' + (ag.tipo === 'entrega' ? '🛵 Entrega' : '🏪 Retirada') + '</div>' +
+                (ag.tipo === 'entrega' && ag.end ? '<div class="agenda-meta">📍 ' + escapeHtml(ag.end) + '</div>' : '') +
+                (evento && ag.evt ? '<div class="agenda-meta">🎉 ' + escapeHtml(ag.evt) + '</div>' : '') +
+                (ag.obs ? '<div class="agenda-meta">📝 ' + escapeHtml(ag.obs) + '</div>' : '') +
+                '<div class="agenda-itens">' + itensHtml + '</div>' +
+                '<div class="agenda-total"><span>Total pago no Pix</span><b>' + formatMoney(ag.total || 0) + '</b></div>' +
+                '<div class="agenda-acoes">' +
+                    (numero ? '<a class="agenda-btn whats" href="https://wa.me/' + numero + '" target="_blank" rel="noopener"><i class="fab fa-whatsapp"></i> ' + escapeHtml(formatarTelefoneContatoPDV(numero)) + '</a>' : '') +
+                    acoes +
+                '</div>' +
+            '</div>';
+        }
+
+        function renderAgendaPDV() {
+            var listaEl = document.getElementById('agendaLista');
+            var resumoEl = document.getElementById('agendaResumo');
+            if (!listaEl) return;
+            if (agendamentosPDVErro) {
+                if (resumoEl) resumoEl.textContent = '';
+                listaEl.innerHTML = '<div class="empty-state" style="padding:24px 0;"><p style="color:var(--danger);font-size:12px;">' + escapeHtml(agendamentosPDVErro) + '</p></div>';
+                return;
+            }
+            var grupos = ordenarAgendamentosPDV(agendamentosPDVAtual, hojeBrasiliaAgendaPDV());
+            var aguardando = contarBadgeAgendaPDV();
+            if (resumoEl) {
+                resumoEl.textContent = grupos.proximos.length + ' próximo(s)' +
+                    (aguardando ? ' • ⏳ ' + aguardando + ' aguardando comprovante' : '') +
+                    (grupos.passados.length ? ' • ' + grupos.passados.length + ' passado(s)' : '');
+            }
+            if (!grupos.proximos.length && !grupos.passados.length && !grupos.cancelados.length) {
+                listaEl.innerHTML = '<div class="empty-state" style="padding:24px 0;"><p style="color:var(--text-muted);font-size:12px;">Nenhum agendamento ainda. Quando um cliente agendar pelo Selo10, ele aparece aqui — mesmo com o PDV fechado na hora do agendamento.</p></div>';
+                return;
+            }
+            var html = '';
+            if (grupos.proximos.length) html += '<div class="agenda-grupo-titulo">📅 Próximos</div>' + grupos.proximos.map(cartaoAgendamentoPDV).join('');
+            if (grupos.passados.length) html += '<div class="agenda-grupo-titulo">🕐 Passados</div>' + grupos.passados.map(cartaoAgendamentoPDV).join('');
+            if (grupos.cancelados.length) html += '<div class="agenda-grupo-titulo">❌ Cancelados</div>' + grupos.cancelados.map(cartaoAgendamentoPDV).join('');
+            listaEl.innerHTML = html;
+        }
+
+        function atualizarAgendamentoFirebase(chave, dados) {
+            var db = firebaseAppPDV();
+            if (!db || !chave) return Promise.resolve(false);
+            return db.ref('agendamentos/' + chave).update(dados)
+                .then(function() { return true; })
+                .catch(function(err) { console.warn('[Agenda] Falha ao atualizar:', err); return false; });
+        }
+
+        function confirmarAgendamentoPDV(chaveCod) {
+            var chave = decodeURIComponent(chaveCod);
+            var ag = agendamentosPDVAtual[chave];
+            if (!ag) return;
+            atualizarAgendamentoFirebase(chave, { status: 'confirmado', confirmadoEm: new Date().toISOString() }).then(function(ok) {
+                showToast(ok ? '✅ ' + (ag.cod || 'Agendamento') + ' confirmado!' : 'Não consegui confirmar — confira a internet e tente de novo.', ok ? 'success' : 'error');
+            });
+        }
+
+        function cancelarAgendamentoPDV(chaveCod) {
+            var chave = decodeURIComponent(chaveCod);
+            var ag = agendamentosPDVAtual[chave];
+            if (!ag) return;
+            showConfirm('Marcar como cancelado?',
+                (ag.cod || '') + ' de ' + (ag.nome || 'cliente') + ' para ' + formatarDiaAgendaPDV(ag.dia) + ' às ' + (ag.hora || '') +
+                ' será marcado como cancelado e continua visível no fim da lista.',
+                function() {
+                    atualizarAgendamentoFirebase(chave, { status: 'cancelado', canceladoEm: new Date().toISOString() }).then(function(ok) {
+                        showToast(ok ? '❌ ' + (ag.cod || 'Agendamento') + ' cancelado.' : 'Não consegui cancelar — confira a internet e tente de novo.', ok ? 'success' : 'error');
+                    });
+                }, 'Sim, marcar');
+        }
+
+        function excluirAgendamentoPDV(chaveCod) {
+            var chave = decodeURIComponent(chaveCod);
+            var ag = agendamentosPDVAtual[chave];
+            if (!ag) return;
+            showConfirm('Excluir agendamento?',
+                (ag.cod || '') + ' de ' + (ag.nome || 'cliente') + ' (' + formatarDiaAgendaPDV(ag.dia) + ' às ' + (ag.hora || '') +
+                ') será apagado da nuvem nos dois PDVs. Isso não tem volta.',
+                function() {
+                    var db = firebaseAppPDV();
+                    if (!db) { showToast('Sem conexão com o Firebase agora.', 'error'); return; }
+                    db.ref('agendamentos/' + chave).remove().then(function() {
+                        showToast('🗑️ ' + (ag.cod || 'Agendamento') + ' excluído.');
+                    }).catch(function(err) {
+                        console.warn('[Agenda] Falha ao excluir:', err);
+                        showToast('Não consegui excluir — confira a internet e tente de novo.', 'error');
+                    });
+                }, 'Excluir');
+        }
+
+        // Cria a comanda do agendamento pelo MESMO finalizeCurrentOrder
+        // dos pedidos, já marcada PAGA NO PIX (o cliente pagou na hora
+        // do agendamento) com código e dia/hora na observação, para
+        // ninguém cobrar de novo. Cada linha do agendamento vira um
+        // item manual com o subtotal da linha (evento de 20 pizzas
+        // iguais continua uma linha só, como o cliente montou). Sem
+        // impressão automática. Depois de criada, o agendamento fica
+        // marcado na nuvem e o botão não cria outra.
+        function criarComandaAgendamentoPDV(chaveCod) {
+            var chave = decodeURIComponent(chaveCod);
+            var ag = agendamentosPDVAtual[chave];
+            if (!ag || ag.comandaCriada || ag.status === 'cancelado') return;
+            var jaExiste = (state.comandas || []).some(function(c) {
+                return c.agendamentoCod && ag.cod && c.agendamentoCod === ag.cod;
+            });
+            if (jaExiste) { showToast('A comanda deste agendamento já foi criada neste aparelho.', 'error'); return; }
+            var itensPDV = [];
+            itensPDV.push({ tipo: 'obs', preco: 0, nome: (ag.modo === 'evento' ? 'EVENTO ' : 'AGENDAMENTO ') + (ag.cod || '') +
+                ' - ' + formatarDiaAgendaPDV(ag.dia) + ' às ' + (ag.hora || '') + ' - PAGO NO PIX' });
+            if (ag.tipo === 'entrega') {
+                itensPDV.push({ tipo: 'obs', preco: 0, nome: 'Entrega - taxa combinada no WhatsApp (não incluída no total)' });
+            }
+            if (ag.obs) itensPDV.push({ tipo: 'obs', preco: 0, nome: ag.obs });
+            (Array.isArray(ag.itens) ? ag.itens : []).forEach(function(it) {
+                itensPDV.push({
+                    tipo: 'manual',
+                    nome: it.txt || 'Item',
+                    detalhes: (it.txt || 'Item') + '\nValor: ' + formatMoney(it.sub || 0),
+                    preco: it.sub || 0
+                });
+            });
+            if (itensPDV.length <= 1) { showToast('Agendamento sem itens — não dá para criar a comanda.', 'error'); return; }
+            var pedidoAnterior = (state.pedidoEmAndamento && state.pedidoEmAndamento.ativo && state.pedidoEmAndamento.itens.length > 0)
+                ? JSON.parse(JSON.stringify(state.pedidoEmAndamento)) : null;
+            state.pedidoEmAndamento = {
+                ativo: true,
+                itens: itensPDV,
+                total: (typeof ag.total === 'number') ? ag.total : 0,
+                payment: 'pix',
+                taxa: 0,
+                quadra: null,
+                endereco: (ag.tipo === 'entrega' && ag.end) ? ('Endereço: ' + ag.end) : null,
+                telefone: ag.tel || null,
+                nome: ag.nome || null,
+                borda: null,
+                valorRecebido: (typeof ag.total === 'number') ? ag.total : 0,
+                clienteNovo: validarSeloClientePDV(ag.seloCliente) === 'CLIENTE NOVO',
+                clienteSelo: validarSeloClientePDV(ag.seloCliente),
+                pedidoSelo10Id: null
+            };
+            suprimirImpressaoAutomatica = true;
+            try { finalizeCurrentOrder(); } finally { suprimirImpressaoAutomatica = false; }
+            var comanda = state.comandas[state.comandas.length - 1];
+            if (comanda) {
+                comanda.origem = 'agendamento';
+                comanda.agendamentoCod = ag.cod || '';
+                saveData();
+                updateComandaList();
+                atualizarAgendamentoFirebase(chave, {
+                    comandaCriada: true,
+                    comandaNumero: comanda.numero,
+                    comandaEm: new Date().toISOString()
+                });
+                showToast('🧾 Comanda #' + String(comanda.numero).padStart(3, '0') + ' criada (PAGO NO PIX)!');
+            }
+            if (pedidoAnterior) {
+                state.pedidoEmAndamento = pedidoAnterior;
+                saveData();
+                updatePedidoEmAndamentoUI();
+            }
+        }
+
+        // Texto do recibo do agendamento (sem os códigos ESC/POS):
+        // código, cliente, dia/hora, itens, total e PAGO NO PIX com o
+        // status do comprovante. A normalização de acentos é a mesma
+        // das comandas (removeAccents, na montagem do recibo).
+        function montarTextoAgendamentoPDV(ag) {
+            var linhas = [];
+            linhas.push((ag.modo === 'evento' ? 'EVENTO ' : 'AGENDAMENTO ') + (ag.cod || ''));
+            linhas.push('Dia: ' + formatarDiaAgendaPDV(ag.dia) + ' às ' + (ag.hora || ''));
+            linhas.push('Cliente: ' + (ag.nome || ''));
+            var selo = validarSeloClientePDV(ag.seloCliente);
+            if (selo) linhas.push('*** ' + selo + ' ***');
+            if (ag.tel) linhas.push('Tel: ' + ag.tel);
+            linhas.push(ag.tipo === 'entrega' ? 'Entrega' : 'Retirada');
+            if (ag.tipo === 'entrega' && ag.end) linhas.push('Endereço: ' + ag.end);
+            if (ag.modo === 'evento' && ag.evt) linhas.push('Evento: ' + ag.evt);
+            if (ag.obs) linhas.push('Obs: ' + ag.obs);
+            linhas.push('------------------------');
+            (Array.isArray(ag.itens) ? ag.itens : []).forEach(function(it) {
+                linhas.push((it.txt || 'Item') + ' - ' + formatMoney(it.sub || 0));
+            });
+            linhas.push('------------------------');
+            linhas.push('TOTAL: ' + formatMoney(ag.total || 0));
+            linhas.push('PAGO NO PIX');
+            linhas.push(ag.status === 'confirmado' ? 'Comprovante: CONFIRMADO'
+                : ag.status === 'cancelado' ? '*** CANCELADO ***'
+                : 'Comprovante: AGUARDANDO');
+            return linhas.join('\n');
+        }
+
+        function montarReciboAgendamentoPDV(ag, linhas, ticketNum, totalTickets) {
+            var r = '';
+            r += '\x1B\x40'; // Reset
+            r += '\x1B\x61\x01'; // Centro
+            r += '\x1D\x21\x01'; // Grande
+            r += removeAccents(state.config.nome.toUpperCase()) + '\n';
+            r += '\x1D\x21\x00'; // Normal
+            r += removeAccents(state.config.endereco) + '\n';
+            r += 'Tel: ' + state.config.telefone + '\n';
+            r += '------------------------\n';
+            r += '\x1B\x61\x00'; // Esquerda
+            r += '\x1B\x45\x01'; // Negrito
+            r += removeAccents((ag.modo === 'evento' ? 'EVENTO ' : 'AGENDAMENTO ') + (ag.cod || ''));
+            if (totalTickets > 1) r += ' (' + ticketNum + '/' + totalTickets + ')';
+            r += '\n';
+            r += '\x1B\x45\x00'; // Normal
+            r += '------------------------\n';
+            r += removeAccents(linhas.join('\n')) + '\n';
+            r += '------------------------\n';
+            r += '\x1B\x61\x01'; // Centro
+            if (ticketNum < totalTickets) r += '(Continua na proxima pagina)\n';
+            r += '\x1B\x61\x00'; // Esquerda
+            r += '\n\n';
+            r += '\x1D\x56\x00'; // Corte parcial
+            return r;
+        }
+
+        async function imprimirAgendamentoPDV(chaveCod) {
+            var chave = decodeURIComponent(chaveCod);
+            var ag = agendamentosPDVAtual[chave];
+            if (!ag) return;
+            if (!(await ensurePrinterReady())) return;
+            // A primeira linha (título) já vai no cabeçalho do recibo.
+            // Quebra por palavra na mesma largura das comandas e divide
+            // em tickets se for um evento grande.
+            var corpo = montarTextoAgendamentoPDV(ag).split('\n').slice(1).join('\n');
+            var linhas = wrapContent(corpo).split('\n');
+            var porTicket = MPT2_CONFIG.MAX_LINES_PER_TICKET;
+            var tickets = [];
+            for (var i = 0; i < linhas.length; i += porTicket) tickets.push(linhas.slice(i, i + porTicket));
+            if (!tickets.length) tickets.push([]);
+            try {
+                showPrintProgress(1, tickets.length);
+                for (var t = 0; t < tickets.length; t++) {
+                    if (t > 0) {
+                        showPrintProgress(t + 1, tickets.length);
+                        await sleep(MPT2_CONFIG.DELAY_TICKETS);
+                    }
+                    await sendToPrinter(montarReciboAgendamentoPDV(ag, tickets[t], t + 1, tickets.length));
+                }
+                hidePrintProgress();
+                showToast('🖨️ Agendamento ' + (ag.cod || '') + ' impresso!');
+            } catch (err) {
+                console.error('[Agenda] Erro ao imprimir:', err);
+                hidePrintProgress();
+                showToast('Falha ao imprimir. Confira a MPT-II e tente de novo.', 'error');
+            }
+        }
+
         function atualizarBadgeFirebase(estado) {
             var textos = {
                 conectando: 'Firebase: conectando…',
@@ -7593,6 +8148,9 @@
                 });
                 firebaseEscutando = true;
                 try { preencherContatosIniciaisPDV(); } catch (e) {}
+                // Agenda: ouve os agendamentos/eventos desde a abertura
+                // (badge e lista prontos, sem precisar abrir a área).
+                try { iniciarAgendaPDV(); } catch (e) {}
             } catch (e) {
                 console.warn('[Firebase] Falha ao ligar o ouvinte:', e);
                 atualizarBadgeFirebase('erro');
@@ -8616,6 +9174,7 @@
             if (section === 'config') window.scrollTo(0, 0);
             
             if (section === 'pedidos') loadPedidos();
+            if (section === 'agenda') iniciarAgendaPDV();
             if (section === 'contatos') iniciarContatosPDV();
             if (section === 'relatorios') updateStats();
             if (section === 'config') {

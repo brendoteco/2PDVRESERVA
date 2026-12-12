@@ -518,6 +518,24 @@
             font-size: 10px;
             color: var(--text-muted);
         }
+
+        /* Cronômetro da comanda: tempo desde que o pedido chegou.
+           Verde até 20 min, amarelo de 20 a 40, vermelho acima. */
+        .cronometro-comanda {
+            display: inline-block;
+            font-size: 13px;
+            font-weight: 800;
+            font-variant-numeric: tabular-nums;
+            border-radius: 10px;
+            padding: 2px 9px;
+            margin-left: 8px;
+            vertical-align: middle;
+        }
+        .cronometro-comanda.cron-verde { background: rgba(39,174,96,0.16); color: #1E8449; }
+        .cronometro-comanda.cron-amarelo { background: rgba(243,156,18,0.20); color: #B9770E; }
+        .cronometro-comanda.cron-vermelho { background: #C0392B; color: #fff; animation: cronPulso 1s ease-in-out infinite; }
+        .cronometro-comanda.cron-finalizado { background: rgba(127,140,141,0.18); color: var(--text-muted); animation: none; }
+        @keyframes cronPulso { 0%,100% { opacity: 1; } 50% { opacity: 0.55; } }
         
         .comanda-content {
             font-size: 12px;
@@ -4103,6 +4121,8 @@
             </div>
         </div>
     </header>
+    <!-- PRESENÇA AO VIVO: clientes olhando o Selo10 agora (some quando é zero) -->
+    <div id="presencaFaixa" style="display:none;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;background:#1A7F4B;color:#fff;font-weight:700;font-size:14px;padding:8px 12px;text-align:center;"></div>
     <!-- INTEGRAÇÃO FIREBASE: alerta de pedido aguardando impressora -->
     
 
@@ -5028,6 +5048,7 @@
                 <button class="tab" onclick="showConfigTab('backup')">Backup</button>
                 <button class="tab" onclick="showConfigTab('seguranca')">Segurança</button>
                 <button class="tab" onclick="showConfigTab('promocoes')">Promoções</button>
+                <button class="tab" onclick="showConfigTab('visitas')">📊 Visitas</button>
             </div>
             
             <!-- Tab Geral -->
@@ -5401,6 +5422,24 @@
                     <p style="color: var(--text-muted); font-size: 12px; margin-top: 10px;">Depois de salvar, toque em "Publicar no Selo10" (aba Cardápio) para o site mudar em cerca de 1 minuto.</p>
                 </div>
             </div>
+            <!-- Tab Visitas (estatísticas do Selo10) -->
+            <div class="tab-content" id="tab-visitas">
+                <div class="settings-section">
+                    <div class="settings-title">📊 Visitas no site (Selo10)</div>
+                    <p style="color: var(--text-muted); font-size: 12px; margin-top: -6px;">Quantas pessoas entraram no site, olharam o cardápio, tentaram pedir e pediram — e quais pizzas elas mais procuraram. A contagem é por dia (horário de Brasília) e não guarda nome nem telefone de ninguém.</p>
+                    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0;">
+                        <input type="date" class="input-field" id="visitasData" style="width:auto;flex:1;min-width:150px;" onchange="carregarEstatisticasVisitasPDV()">
+                        <button type="button" class="btn-primary" style="width:auto;padding:10px 14px;" onclick="carregarEstatisticasVisitasPDV(true)">Atualizar</button>
+                    </div>
+                    <div id="visitasPresencaAgora" style="background:var(--surface-light);border-radius:10px;padding:12px 14px;margin:10px 0;font-size:15px;font-weight:700;">👀 Ninguém olhando o site agora</div>
+                    <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin:8px 0 4px;cursor:pointer;">
+                        <input type="checkbox" id="presencaSomToggle" checked onchange="salvarSomPresencaPDV(this.checked)" style="width:18px;height:18px;">
+                        🔊 Bipar quando um cliente entrar no site (no máximo 1 bip a cada 30 segundos)
+                    </label>
+                    <div id="visitasConteudo" style="font-size:13px;color:var(--text-muted);">Abra esta aba para carregar os números do dia.</div>
+                    <p style="color: var(--text-muted); font-size: 12px; margin-top: 14px;">⚠️ A mesma pessoa em dois celulares conta duas vezes, e os seus testes no site também entram na conta.</p>
+                </div>
+            </div>
         </section>
 
 
@@ -5640,6 +5679,7 @@
             </div>
             <div class="modal-body">
                 <div style="font-size:12px;color:var(--text-muted);margin-bottom:10px;">O cliente pediu pelo site. Confira os itens e imprima a comanda.</div>
+                <div id="pedidoSelo10Cronometro" style="margin-bottom:10px;"></div>
                 <pre id="pedidoSelo10Texto" style="white-space:pre-wrap;font-family:inherit;font-size:14px;line-height:1.5;background:var(--surface-light);border-radius:8px;padding:12px;margin-bottom:14px;"></pre>
                 <button class="btn-primary" onclick="imprimirComandaSelo10()" style="width:100%;padding:16px;font-size:17px;background:#27AE60;">
                     <i class="fas fa-print"></i> Imprimir comanda
@@ -5658,6 +5698,7 @@
                 <button class="modal-close" onclick="closeEditModal()"><i class="fas fa-times"></i></button>
             </div>
             <div class="modal-body">
+                <div id="editCronometro" style="margin-bottom:10px;"></div>
                 <div class="input-group">
                     <textarea class="input-field" id="editContent" rows="6"></textarea>
                 </div>
@@ -6101,6 +6142,7 @@
             renderPizzas();
             renderBebidas();
             updateComandaList();
+            try { iniciarCronometrosComanda(); } catch (e) {}
             updateStats();
             renderBordasConfig();
             renderCardapioList();
@@ -7108,7 +7150,8 @@
                 clienteSelo: validarSeloClientePDV(payload.seloCliente),
                 convite: sanitizarConvitePDV(payload.convite),
                 descontoConvite: sanitizarDescontoConvitePDV(payload.descontoConvite),
-                pedidoSelo10Id: payload.id || null
+                pedidoSelo10Id: payload.id || null,
+                pedidoCriadoEm: (typeof payload.data === 'string' && payload.data) ? payload.data : null
             };
             // Cria a comanda pelo MESMO finalizeCurrentOrder da
             // importação por código — sem imprimir sozinho.
@@ -7134,6 +7177,8 @@
             if (elNum) elNum.textContent = 'Pedido #' + String(comanda.numero).padStart(3, '0') + ' — veio do Selo10';
             var elTexto = document.getElementById('pedidoSelo10Texto');
             if (elTexto) elTexto.textContent = comanda.conteudo;
+            var elCronSelo = document.getElementById('pedidoSelo10Cronometro');
+            if (elCronSelo) elCronSelo.innerHTML = htmlCronometroComanda(comanda);
             var modal = document.getElementById('modalPedidoSelo10');
             if (modal) modal.classList.add('active');
             try {
@@ -8064,13 +8109,14 @@
         // Bipe de alerta (WebAudio, sem arquivo). O navegador só deixa
         // tocar som depois do primeiro toque na página — antes disso o
         // alerta aparece só visual (banner vermelho).
-        function biparAlertaFirebase() {
+        function biparAlertaFirebase(quantidade) {
             try {
                 var AC = window.AudioContext || window.webkitAudioContext;
                 if (!AC) return;
                 var ctx = biparAlertaFirebase._ctx || (biparAlertaFirebase._ctx = new AC());
                 if (ctx.state === 'suspended') { ctx.resume().catch(function(){}); return; }
-                [0, 0.25, 0.5].forEach(function(atraso) {
+                var atrasos = (quantidade === 1) ? [0] : [0, 0.25, 0.5];
+                atrasos.forEach(function(atraso) {
                     var osc = ctx.createOscillator();
                     var ganho = ctx.createGain();
                     osc.type = 'sine'; osc.frequency.value = 880;
@@ -8133,7 +8179,8 @@
                 clienteSelo: validarSeloClientePDV(payload.seloCliente),
                 convite: sanitizarConvitePDV(payload.convite),
                 descontoConvite: sanitizarDescontoConvitePDV(payload.descontoConvite),
-                pedidoSelo10Id: payload.id || null
+                pedidoSelo10Id: payload.id || null,
+                pedidoCriadoEm: (typeof pedido.data === 'string' && pedido.data) ? pedido.data : null
             };
             suprimirImpressaoAutomatica = true;
             try { finalizeCurrentOrder(); } finally { suprimirImpressaoAutomatica = false; }
@@ -8563,6 +8610,9 @@
                 // Agenda: ouve os agendamentos/eventos desde a abertura
                 // (badge e lista prontos, sem precisar abrir a área).
                 try { iniciarAgendaPDV(); } catch (e) {}
+                // Presença: clientes olhando o site agora, desde a
+                // abertura (mesmo bloqueado), sem bip na carga inicial.
+                try { iniciarPresencaPDV(); } catch (e) {}
             } catch (e) {
                 console.warn('[Firebase] Falha ao ligar o ouvinte:', e);
                 atualizarBadgeFirebase('erro');
@@ -9383,6 +9433,7 @@
                 return;
             }
             
+            const agoraComandaISO = new Date().toISOString();
             const comanda = {
                 id: Date.now(),
                 numero: getNextComandaNumber(),
@@ -9392,7 +9443,11 @@
                 quadra: state.pedidoEmAndamento.quadra || null,
                 payment: state.pedidoEmAndamento.payment,
                 valorRecebido: state.pedidoEmAndamento.valorRecebido || 0,
-                timestamp: new Date().toISOString(),
+                timestamp: agoraComandaISO,
+                criadoEm: agoraComandaISO,
+                // Hora em que o cliente pediu no Selo10 (cronômetro);
+                // comanda manual fica null e conta da criação.
+                pedidoCriadoEm: state.pedidoEmAndamento.pedidoCriadoEm || null,
                 printed: false,
                 isMulti: state.pedidoEmAndamento.itens.some(i => i.sabores && i.sabores.length > 1),
                 flavors: state.pedidoEmAndamento.itens.filter(i => i.sabores).flatMap(i => i.sabores || []),
@@ -9551,7 +9606,8 @@
                 clienteSelo: validarSeloClientePDV(payload.sc),
                 convite: sanitizarConvitePDV(payload.cv),
                 descontoConvite: sanitizarDescontoConvitePDV(payload.dc),
-                pedidoSelo10Id: codigo
+                pedidoSelo10Id: codigo,
+                pedidoCriadoEm: (typeof payload.ts === 'number' && payload.ts > 0) ? new Date(payload.ts).toISOString() : null
             };
 
             saveData();
@@ -9642,6 +9698,7 @@
             if (tabName === 'bordas') renderBordasConfig();
             if (tabName === 'financeiro') loadFinanceData();
             if (tabName === 'promocoes') { preencherConfigSelo10(); try { carregarCreditosConvitePDV(false); } catch (e) {} }
+            if (tabName === 'visitas') { try { carregarEstatisticasVisitasPDV(); } catch (e) {} }
         }
 
         // ==========================================
@@ -9673,6 +9730,354 @@
             renderPedidoBordaGrid();
             showToast(`Borda: ${borda.nome}`);
         }
+
+        // ==========================================
+        // CRONÔMETRO DA COMANDA + ESTATÍSTICAS DE VISITAS
+        // Cronômetro: tempo desde que o pedido chegou (Selo10: hora
+        // em que o cliente pediu; manual: hora em que a comanda foi
+        // criada). Verde até 20 min, amarelo de 20 a 40 min,
+        // vermelho acima de 40 min. Não vai para a impressão.
+        // Visitas: contadores do Selo10 no Firebase
+        // (estatisticasSelo10/<dia>), mostrados em Config > Visitas.
+        // ==========================================
+        var CRON_AMARELO_MIN = 20;
+        var CRON_VERMELHO_MIN = 40;
+
+        // Início do cronômetro em ms, ou null se a comanda não tem
+        // horário válido (comanda muito antiga/sem timestamp).
+        function inicioCronometroComanda(c) {
+            if (!c) return null;
+            var bruto = c.pedidoCriadoEm || c.criadoEm || c.timestamp || null;
+            if (!bruto) return null;
+            var t = (typeof bruto === 'number') ? bruto : new Date(bruto).getTime();
+            if (!isFinite(t) || t <= 0) return null;
+            // Relógio do celular do cliente adiantado: não mostra
+            // tempo negativo, começa do zero.
+            var agora = Date.now();
+            if (t > agora) t = agora;
+            return t;
+        }
+
+        // mm:ss abaixo de 1 hora; acima, "1h05" (horas + minutos).
+        function formatarDuracaoCronometro(ms) {
+            var totalSeg = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
+            var min = Math.floor(totalSeg / 60);
+            var seg = totalSeg % 60;
+            if (min < 60) {
+                return String(min).padStart(2, '0') + ':' + String(seg).padStart(2, '0');
+            }
+            var horas = Math.floor(min / 60);
+            var restoMin = min % 60;
+            return horas + 'h' + String(restoMin).padStart(2, '0');
+        }
+
+        function faixaCronometro(ms) {
+            var min = (Number(ms) || 0) / 60000;
+            if (min > CRON_VERMELHO_MIN) return 'cron-vermelho';
+            if (min >= CRON_AMARELO_MIN) return 'cron-amarelo';
+            return 'cron-verde';
+        }
+
+        // Selo do cronômetro ao vivo (o intervalo só atualiza o
+        // texto/cor destes elementos, sem re-renderizar a lista).
+        function htmlCronometroComanda(c) {
+            var inicio = inicioCronometroComanda(c);
+            if (!inicio) return '';
+            var decorrido = Date.now() - inicio;
+            return '<span class="cronometro-comanda ' + faixaCronometro(decorrido) + '" data-inicio="' + inicio + '" title="Tempo desde que o pedido chegou">⏱️ ' + formatarDuracaoCronometro(decorrido) + '</span>';
+        }
+
+        // Tempo total de uma comanda finalizada (criação →
+        // finalização), quando os dois horários existem.
+        function duracaoFinalizadaComanda(c) {
+            if (!c) return '';
+            var inicio = inicioCronometroComanda(c);
+            var fimBruto = c.finalizadoEm || c.completedAt || null;
+            if (!inicio || !fimBruto) return '';
+            var fim = (typeof fimBruto === 'number') ? fimBruto : new Date(fimBruto).getTime();
+            if (!isFinite(fim) || fim < inicio) return '';
+            return formatarDuracaoCronometro(fim - inicio);
+        }
+
+        function htmlDuracaoFinalizadaComanda(c) {
+            var duracao = duracaoFinalizadaComanda(c);
+            if (!duracao) return '';
+            return '<span class="cronometro-comanda cron-finalizado" title="Tempo total até finalizar">⏱️ levou ' + duracao + '</span>';
+        }
+
+        function atualizarCronometrosComanda() {
+            try {
+                var els = document.querySelectorAll('.cronometro-comanda[data-inicio]');
+                if (!els.length) return;
+                var agora = Date.now();
+                els.forEach(function(el) {
+                    var inicio = Number(el.getAttribute('data-inicio'));
+                    if (!isFinite(inicio) || inicio <= 0) return;
+                    var decorrido = agora - inicio;
+                    var texto = '⏱️ ' + formatarDuracaoCronometro(decorrido);
+                    if (el.textContent !== texto) el.textContent = texto;
+                    var faixa = faixaCronometro(decorrido);
+                    if (!el.classList.contains(faixa)) {
+                        el.classList.remove('cron-verde', 'cron-amarelo', 'cron-vermelho');
+                        el.classList.add(faixa);
+                    }
+                });
+            } catch (e) {}
+        }
+
+        var intervaloCronometrosComanda = null;
+        function iniciarCronometrosComanda() {
+            if (intervaloCronometrosComanda !== null) return;
+            atualizarCronometrosComanda();
+            intervaloCronometrosComanda = setInterval(atualizarCronometrosComanda, 1000);
+        }
+
+        // ---- Estatísticas de visitas do Selo10 (Config > Visitas) ----
+        // O Selo10 conta por dia em estatisticasSelo10/<AAAA-MM-DD>:
+        // pessoas, visitas, adicionaram, tentaramPedir, pediram,
+        // pediramSessoes e itens/<slug> {nome, categoria, adicionadas}.
+        function resumirEstatisticasVisitas(dados) {
+            var d = (dados && typeof dados === 'object') ? dados : {};
+            var num = function(v) { var n = Number(v); return (isFinite(n) && n > 0) ? Math.floor(n) : 0; };
+            var pessoas = num(d.pessoas);
+            var adicionaram = num(d.adicionaram);
+            var tentaramPedir = num(d.tentaramPedir);
+            var pediramSessoes = num(d.pediramSessoes);
+            var pct = function(parte, todo) {
+                if (!todo) return null;
+                return Math.round((parte / todo) * 100);
+            };
+            var itens = [];
+            var mapaItens = (d.itens && typeof d.itens === 'object') ? d.itens : {};
+            Object.keys(mapaItens).forEach(function(slug) {
+                var it = mapaItens[slug] || {};
+                var qtd = num(it.adicionadas);
+                if (!qtd) return;
+                itens.push({
+                    slug: slug,
+                    nome: String(it.nome || slug),
+                    categoria: String(it.categoria || ''),
+                    adicionadas: qtd
+                });
+            });
+            itens.sort(function(a, b) {
+                if (b.adicionadas !== a.adicionadas) return b.adicionadas - a.adicionadas;
+                return a.nome.localeCompare(b.nome);
+            });
+            return {
+                pessoas: pessoas,
+                visitas: num(d.visitas),
+                adicionaram: adicionaram,
+                tentaramPedir: tentaramPedir,
+                pediram: num(d.pediram),
+                pediramSessoes: pediramSessoes,
+                // Só olharam = entraram e não colocaram nada no carrinho.
+                soOlharam: Math.max(0, pessoas - adicionaram),
+                pctAdicionaram: pct(adicionaram, pessoas),
+                pctTentaram: pct(tentaramPedir, pessoas),
+                pctPediram: pct(pediramSessoes, pessoas),
+                ranking: itens.slice(0, 10),
+                temDados: pessoas > 0 || adicionaram > 0 || tentaramPedir > 0 || num(d.pediram) > 0 || itens.length > 0
+            };
+        }
+
+        var visitasRefAtual = null;
+        var visitasDiaAtual = '';
+        function carregarEstatisticasVisitasPDV(forcar) {
+            var input = document.getElementById('visitasData');
+            var conteudo = document.getElementById('visitasConteudo');
+            if (!input || !conteudo) return;
+            if (!input.value) input.value = dataHojeBrasilia();
+            var dia = input.value;
+            var db = null;
+            try { db = firebaseAppPDV(); } catch (e) { db = null; }
+            if (!db) {
+                conteudo.innerHTML = '<p style="color:var(--danger);font-size:12px;">Sem conexão com o Firebase agora — tente de novo em instantes.</p>';
+                return;
+            }
+            // Escuta ao vivo só do dia exibido (trocar de dia troca a
+            // escuta); o botão Atualizar força uma nova leitura.
+            if (visitasRefAtual && (visitasDiaAtual !== dia || forcar)) {
+                try { visitasRefAtual.off(); } catch (e) {}
+                visitasRefAtual = null;
+            }
+            if (visitasRefAtual && visitasDiaAtual === dia) return;
+            visitasDiaAtual = dia;
+            conteudo.innerHTML = '<p style="font-size:12px;">Carregando os números do dia...</p>';
+            visitasRefAtual = db.ref('estatisticasSelo10/' + dia);
+            visitasRefAtual.on('value', function(snap) {
+                if (visitasDiaAtual !== dia) return;
+                renderEstatisticasVisitasPDV(dia, snap ? snap.val() : null);
+            }, function() {
+                if (visitasDiaAtual !== dia) return;
+                conteudo.innerHTML = '<p style="color:var(--danger);font-size:12px;">Não consegui carregar os números — confira a internet e toque em Atualizar.</p>';
+            });
+        }
+
+        function renderEstatisticasVisitasPDV(dia, dados) {
+            var conteudo = document.getElementById('visitasConteudo');
+            if (!conteudo) return;
+            var r = resumirEstatisticasVisitas(dados);
+            var partesDia = String(dia || '').split('-');
+            var diaTexto = (partesDia.length === 3) ? (partesDia[2] + '/' + partesDia[1] + '/' + partesDia[0]) : dia;
+            if (!r.temDados) {
+                conteudo.innerHTML = '<div class="empty-state" style="padding:26px 0;"><p style="font-size:13px;">Nenhuma visita contada em ' + escapeHtml(diaTexto) + ' ainda.</p>' +
+                    '<p style="font-size:12px;color:var(--text-muted);">A contagem começa a partir da publicação desta função no site — visitas de antes não entram.</p></div>';
+                return;
+            }
+            var pctTexto = function(pct) {
+                return (pct === null) ? '' : ' <span style="color:var(--text-muted);font-size:12px;">(' + pct + '% de quem entrou)</span>';
+            };
+            var linha = function(icone, rotulo, valor, extra) {
+                return '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--surface-light);">' +
+                    '<span style="font-size:14px;">' + icone + ' ' + rotulo + (extra || '') + '</span>' +
+                    '<b style="font-size:22px;">' + valor + '</b></div>';
+            };
+            var html = '<div style="font-size:12px;color:var(--text-muted);margin-bottom:4px;">Dia ' + escapeHtml(diaTexto) + ' — atualiza sozinho conforme o site é usado.</div>';
+            html += linha('👥', 'Pessoas que entraram no site', r.pessoas, r.visitas > r.pessoas ? ' <span style="color:var(--text-muted);font-size:12px;">(' + r.visitas + ' visitas)</span>' : '');
+            html += linha('👀', 'Só olharam o cardápio', r.soOlharam, ' <span style="color:var(--text-muted);font-size:12px;">(entraram e não colocaram nada no carrinho)</span>');
+            html += linha('🛒', 'Adicionaram ao carrinho', r.adicionaram, pctTexto(r.pctAdicionaram));
+            html += linha('🧾', 'Tentaram fazer o pedido', r.tentaramPedir, pctTexto(r.pctTentaram) + ' <span style="color:var(--text-muted);font-size:12px;">foram para a tela de finalizar</span>');
+            html += linha('✅', 'Pediram', r.pediram, pctTexto(r.pctPediram) + (r.pediramSessoes && r.pediramSessoes !== r.pediram ? ' <span style="color:var(--text-muted);font-size:12px;">(' + r.pediramSessoes + ' pessoas)</span>' : ''));
+            if (r.ranking.length) {
+                var maior = r.ranking[0].adicionadas || 1;
+                html += '<div style="margin-top:16px;"><strong style="font-size:15px;">🍕 Pizzas e itens mais procurados</strong>' +
+                    '<div style="font-size:12px;color:var(--text-muted);margin:2px 0 8px;">O que o pessoal mais colocou no carrinho (pizza de vários sabores conta cada sabor).</div>';
+                r.ranking.forEach(function(it, idx) {
+                    var largura = Math.max(4, Math.round((it.adicionadas / maior) * 100));
+                    html += '<div style="margin-bottom:8px;">' +
+                        '<div style="display:flex;justify-content:space-between;gap:10px;font-size:13px;"><span>' + (idx + 1) + '. ' + escapeHtml(it.nome) + '</span><b>' + it.adicionadas + 'x</b></div>' +
+                        '<div style="background:var(--surface-light);border-radius:6px;height:10px;margin-top:3px;overflow:hidden;"><div style="background:var(--primary);height:100%;width:' + largura + '%;border-radius:6px;"></div></div>' +
+                        '</div>';
+                });
+                html += '</div>';
+            }
+            conteudo.innerHTML = html;
+        }
+
+        // ---- Presença ao vivo: clientes olhando o Selo10 agora ----
+        // O site registra cada sessão em presencaSelo10/<id> com
+        // etapa (olhando/carrinho/finalizando) e heartbeat a cada
+        // 25s. Aqui conta só heartbeat dos últimos 75s; registro
+        // com mais de 5 min é expirado e limpo (não apaga vivo).
+        var PRESENCA_JANELA_MS = 75000;
+        var PRESENCA_EXPIRA_MS = 5 * 60 * 1000;
+        var presencaDadosAtual = null;
+        var presencaTotalAnterior = null; // null = carga inicial
+        var presencaUltimoBipEm = 0;
+        var presencaUltimaLimpezaEm = 0;
+        var presencaEscutando = false;
+
+        function resumirPresencaPDV(dados, agoraMs) {
+            var r = { total: 0, olhando: 0, carrinho: 0, finalizando: 0, expirados: [] };
+            if (!dados || typeof dados !== 'object') return r;
+            var agora = (typeof agoraMs === 'number') ? agoraMs : Date.now();
+            Object.keys(dados).forEach(function(chave) {
+                var reg = dados[chave] || {};
+                var hb = Number(reg.heartbeat);
+                if (!isFinite(hb) || hb <= 0) {
+                    // Sem heartbeat válido: só limpa se a entrada é
+                    // antiga com certeza; senão ignora (não apaga).
+                    var entrou = Number(reg.entrouEm);
+                    if (isFinite(entrou) && entrou > 0 && agora - entrou > PRESENCA_EXPIRA_MS) r.expirados.push(chave);
+                    return;
+                }
+                var idade = agora - hb;
+                if (idade > PRESENCA_EXPIRA_MS) { r.expirados.push(chave); return; }
+                if (idade > PRESENCA_JANELA_MS) return; // velho p/ contar, novo p/ apagar
+                r.total++;
+                if (reg.etapa === 'carrinho') r.carrinho++;
+                else if (reg.etapa === 'finalizando') r.finalizando++;
+                else r.olhando++;
+            });
+            return r;
+        }
+
+        // Decide aviso/bip quando a contagem muda (função pura):
+        // carga inicial nunca avisa; só avisa quando SOBE; bip no
+        // máximo 1 a cada 30s e só com a chave ligada.
+        function decidirAvisoPresenca(anterior, novo, agoraMs, ultimoBipEm, somLigado) {
+            if (anterior === null || anterior === undefined) return { avisar: false, bipar: false };
+            if (!(novo > anterior)) return { avisar: false, bipar: false };
+            var podeBipar = !!somLigado && (agoraMs - (ultimoBipEm || 0) >= 30000);
+            return { avisar: true, bipar: podeBipar };
+        }
+
+        function somPresencaLigadoPDV() {
+            try { return localStorage.getItem('pp_presenca_som') !== '0'; } catch (e) { return true; }
+        }
+        function salvarSomPresencaPDV(ligado) {
+            try { localStorage.setItem('pp_presenca_som', ligado ? '1' : '0'); } catch (e) {}
+        }
+
+        function textoPresencaPDV(r) {
+            if (!r || !r.total) return '👀 Ninguém olhando o site agora';
+            var principal = '👀 ' + r.total + (r.total === 1 ? ' cliente olhando o site agora' : ' clientes olhando o site agora');
+            var partes = [];
+            if (r.olhando) partes.push(r.olhando + ' olhando o cardápio');
+            if (r.carrinho) partes.push(r.carrinho + ' com item no carrinho');
+            if (r.finalizando) partes.push(r.finalizando + ' finalizando o pedido');
+            return principal + (partes.length ? ' · ' + partes.join(' · ') : '');
+        }
+
+        function renderPresencaPDV(r) {
+            try {
+                var faixa = document.getElementById('presencaFaixa');
+                if (faixa) {
+                    if (r.total > 0) { faixa.textContent = textoPresencaPDV(r); faixa.style.display = 'flex'; }
+                    else faixa.style.display = 'none';
+                }
+                var caixa = document.getElementById('visitasPresencaAgora');
+                if (caixa) caixa.textContent = textoPresencaPDV(r);
+                var toggle = document.getElementById('presencaSomToggle');
+                if (toggle) toggle.checked = somPresencaLigadoPDV();
+            } catch (e) {}
+        }
+
+        function limparPresencaExpiradaPDV(expirados, agoraMs) {
+            try {
+                if (!expirados || !expirados.length) return;
+                if (agoraMs - presencaUltimaLimpezaEm < 120000) return; // no máx. a cada 2 min
+                presencaUltimaLimpezaEm = agoraMs;
+                var db = firebaseAppPDV();
+                if (!db) return;
+                expirados.slice(0, 50).forEach(function(chave) {
+                    db.ref('presencaSelo10/' + chave).remove().catch(function() {});
+                });
+            } catch (e) {}
+        }
+
+        function atualizarPresencaPDV() {
+            try {
+                var agora = Date.now();
+                var r = resumirPresencaPDV(presencaDadosAtual, agora);
+                var decisao = decidirAvisoPresenca(presencaTotalAnterior, r.total, agora, presencaUltimoBipEm, somPresencaLigadoPDV());
+                if (decisao.avisar) {
+                    showToast(r.total === 1 ? '👀 Um cliente entrou no site' : '👀 ' + r.total + ' clientes olhando o site agora');
+                    if (decisao.bipar) { presencaUltimoBipEm = agora; biparAlertaFirebase(1); }
+                }
+                presencaTotalAnterior = r.total;
+                renderPresencaPDV(r);
+                limparPresencaExpiradaPDV(r.expirados, agora);
+            } catch (e) {}
+        }
+
+        function iniciarPresencaPDV() {
+            try {
+                if (presencaEscutando) return;
+                var db = firebaseAppPDV();
+                if (!db) return;
+                presencaEscutando = true;
+                db.ref('presencaSelo10').on('value', function(snap) {
+                    presencaDadosAtual = snap ? snap.val() : null;
+                    atualizarPresencaPDV();
+                }, function() {});
+                // Heartbeat velho sai da contagem mesmo sem mudança
+                // no Firebase: reavalia a cada 15s.
+                setInterval(atualizarPresencaPDV, 15000);
+            } catch (e) {}
+        }
+        // ===== FIM CRONÔMETRO + ESTATÍSTICAS + PRESENÇA =====
 
         // ==========================================
         // COMANDA E PEDIDOS - CORRIGIDO: Scroll removido
@@ -9707,7 +10112,7 @@
                 <div class="comanda-item ${c.printed ? 'printed' : ''}" data-id="${c.id}">
                     <div class="comanda-header">
                         <span class="comanda-number">#${String(c.numero).padStart(3, '0')}</span>${c.origem === 'selo10' ? ' <span style="font-size:10px;background:#25D366;color:#fff;border-radius:10px;padding:2px 8px;font-weight:700;">🌐 Selo10</span>' : ''}
-                        <span class="comanda-time">${new Date(c.timestamp).toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'})}</span>
+                        <span><span class="comanda-time">${new Date(c.timestamp).toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'})}</span>${htmlCronometroComanda(c)}</span>
                     </div>
                     <div class="comanda-content">${escapeHtml(c.conteudo)}</div>
                     <div style="font-size: 11px; color: var(--text-muted); margin-bottom: 8px;">
@@ -10215,16 +10620,30 @@
             }
         }
         // Marca como impresso no Firebase as comandas finalizadas, para nao voltarem.
-        function finalizarPedidosFirebase(comandas) {
+        function finalizarPedidosFirebase(comandas, finalizadoEm) {
             try {
                 (comandas || []).forEach(function(comanda) {
                     var pushId = acharPushIdDaComanda(comanda);
                     if (pushId) {
                         removerPendenteFirebase(pushId);
-                        atualizarStatusPedidoFirebase(pushId, 'impresso', { impressoEm: new Date().toISOString() });
+                        atualizarStatusPedidoFirebase(pushId, 'impresso', { impressoEm: new Date().toISOString(), finalizadoEm: finalizadoEm || new Date().toISOString() });
                     }
                 });
             } catch(e){}
+        }
+
+        // Grava o horário de finalização na venda de balcão já
+        // sincronizada (mesma chave, sobrescreve) para o histórico
+        // mostrar quanto tempo a comanda levou. Nunca trava nada.
+        function atualizarFinalizacaoVendasBalcao(comandas, finalizadoEm) {
+            try {
+                (comandas || []).forEach(function(comanda) {
+                    if (!comanda || comanda.pedidoSelo10Id) return;
+                    var registro = montarRegistroVendaBalcao(comanda);
+                    registro.finalizadoEm = finalizadoEm || new Date().toISOString();
+                    gravarVendaBalcaoFirebase(registro).catch(function() {});
+                });
+            } catch (e) {}
         }        // ---- Exclusão em todas as áreas: lápides e cancelamento ----
         // Itens do cardápio excluídos no PDV: ficam lembrados neste aparelho
         // para a sincronização com o site não recolocar o item na próxima
@@ -10446,12 +10865,15 @@
             if (!confirm(`${msg}\n\nFinalizar e mover para histórico?`)) return;
             
             if (state.comandas.length > 0) {
+                var finalizadoEmAgora = new Date().toISOString();
                 state.pedidos.push(...state.comandas.map(c => ({
-                    ...c, 
+                    ...c,
                     status: 'completed',
-                    completedAt: new Date().toISOString()
+                    completedAt: finalizadoEmAgora,
+                    finalizadoEm: finalizadoEmAgora
                 })));
-                finalizarPedidosFirebase(state.comandas);
+                finalizarPedidosFirebase(state.comandas, finalizadoEmAgora);
+                atualizarFinalizacaoVendasBalcao(state.comandas, finalizadoEmAgora);
                 state.comandas = [];
             }
             
@@ -10495,7 +10917,8 @@
                 clienteSelo: validarSeloClientePDV(comanda.clienteSelo) || (comanda.clienteNovo ? 'CLIENTE NOVO' : ''),
                 convite: sanitizarConvitePDV(comanda.convite),
                 descontoConvite: sanitizarDescontoConvitePDV(comanda.descontoConvite),
-                pedidoSelo10Id: comanda.pedidoSelo10Id || null
+                pedidoSelo10Id: comanda.pedidoSelo10Id || null,
+                pedidoCriadoEm: comanda.pedidoCriadoEm || comanda.criadoEm || comanda.timestamp || null
             };
             
             state.comandas = state.comandas.filter(c => c.id !== id);
@@ -10515,6 +10938,8 @@
             
             state.editingId = id;
             state.editingPayment = c.payment || 'dinheiro';
+            var elCronEdit = document.getElementById('editCronometro');
+            if (elCronEdit) elCronEdit.innerHTML = htmlCronometroComanda(c);
             document.getElementById('editContent').value = c.conteudo;
             document.getElementById('editTotal').value = c.total;
             
@@ -11768,11 +12193,14 @@
             showToast('Caixa fechado e relatorio salvo!');
 
             if (state.comandas.length > 0) {
+                var finalizadoEmCaixa = new Date().toISOString();
                 state.pedidos.push(...state.comandas.map(c => ({
                     ...c,
                     status: 'completed',
-                    completedAt: new Date().toISOString()
+                    completedAt: finalizadoEmCaixa,
+                    finalizadoEm: finalizadoEmCaixa
                 })));
+                atualizarFinalizacaoVendasBalcao(state.comandas, finalizadoEmCaixa);
                 state.comandas = [];
                 saveData();
                 updateComandaList();
@@ -11859,7 +12287,7 @@
                 <div class="order-card">
                     <div class="order-header">
                         <span class="order-id">#${String(p.numero).padStart(3, '0')}</span>
-                        <span class="order-date">${new Date(p.timestamp).toLocaleDateString('pt-BR')} ${new Date(p.timestamp).toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'})}</span>
+                        <span class="order-date">${new Date(p.timestamp).toLocaleDateString('pt-BR')} ${new Date(p.timestamp).toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'})}${htmlDuracaoFinalizadaComanda(p)}</span>
                     </div>
                     <div class="order-content">${escapeHtml(p.conteudo)}</div>
                     <div style="font-size: 11px; color: var(--text-muted); margin-bottom: 8px;">
@@ -14567,6 +14995,7 @@
                         total: (typeof p.total === 'number') ? p.total : 0,
                         pagamento: pagamentoLabel(p.pagamento),
                         descontoConvite: sanitizarDescontoConvitePDV(p.descontoConvite),
+                        duracao: duracaoFinalizadaComanda({ pedidoCriadoEm: p.data, finalizadoEm: p.finalizadoEm }),
                         telefone: (p.cliente && p.cliente.telefone) || ''
                     });
                 });
@@ -14582,6 +15011,7 @@
                         cliente: v.cliente || '',
                         itens: resumoItensLista(v.itens),
                         total: (typeof v.total === 'number') ? v.total : 0,
+                        duracao: duracaoFinalizadaComanda({ timestamp: v.data, finalizadoEm: v.finalizadoEm }),
                         pagamento: pagamentoLabel(v.pagamento)
                     });
                 });
@@ -14620,7 +15050,7 @@
                     '<button onclick="pedirExcluirVendaHistorico(' + idx + ')" title="Apagar venda" style="background:none;border:none;color:var(--danger);font-size:15px;cursor:pointer;padding:2px 4px;">🗑️</button></span></div>' +
                     (l.cliente ? '<div style="font-size:12px;margin-top:4px;">' + escapeHtml(l.cliente) + '</div>' : '') +
                     (l.itens ? '<div style="font-size:11px;color:var(--text-muted);margin-top:2px;">' + escapeHtml(l.itens) + '</div>' : '') +
-                    '<div style="display:flex;justify-content:space-between;font-size:12px;margin-top:6px;"><span>' + escapeHtml(l.pagamento) + '</span><b>' + formatMoney(l.total) + '</b></div>' +
+                    '<div style="display:flex;justify-content:space-between;font-size:12px;margin-top:6px;"><span>' + escapeHtml(l.pagamento) + (l.duracao ? ' <span class="cronometro-comanda cron-finalizado" title="Tempo total até finalizar">⏱️ levou ' + escapeHtml(l.duracao) + '</span>' : '') + '</span><b>' + formatMoney(l.total) + '</b></div>' +
                     '</div>';
             }).join('');
         }

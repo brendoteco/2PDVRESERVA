@@ -201,7 +201,10 @@
             min-width: 0;
             font-size: 9px;
             position: relative;
+            touch-action: manipulation;
+            -webkit-tap-highlight-color: transparent;
         }
+        .nav-item * { pointer-events: none; }
 
         .nav-item i {
             font-size: 16px;
@@ -1514,7 +1517,9 @@
             font-size: 13px;
             z-index: 20000;
             opacity: 0;
-            transition: all 0.3s ease;
+            visibility: hidden;
+            pointer-events: none;
+            transition: opacity 0.3s ease, transform 0.3s ease, visibility 0.3s;
             display: flex;
             align-items: center;
             gap: 10px;
@@ -1529,6 +1534,7 @@
         .toast.show {
             transform: translateX(-50%) translateY(0);
             opacity: 1;
+            visibility: visible;
         }
         
         .toast.success { border-color: var(--success); background: rgba(39, 174, 96, 0.95); }
@@ -3140,6 +3146,7 @@
             font-weight: 600;
             z-index: 999;
             opacity: 0;
+            pointer-events: none;
             transition: opacity 0.3s ease;
             display: flex;
             align-items: center;
@@ -9860,26 +9867,25 @@
         function showSection(section) {
             document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
             document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
-            
-            document.getElementById(`section-${section}`).classList.add('active');
-            event.currentTarget.classList.add('active');
+            var secao = document.getElementById('section-' + section);
+            if (secao) secao.classList.add('active');
+            var botaoNav = document.getElementById('nav-' + section);
+            if (botaoNav) botaoNav.classList.add('active');
             document.body.classList.toggle('on-config', section === 'config');
-            if (typeof ajustarFixoBarAltura === 'function') ajustarFixoBarAltura();
+            try { if (typeof ajustarFixoBarAltura === 'function') ajustarFixoBarAltura(); } catch (e) {}
             if (section === 'config') window.scrollTo(0, 0);
-            
-            if (section === 'pedidos') loadPedidos();
-            if (section === 'agenda') iniciarAgendaPDV();
-            if (section === 'contatos') iniciarContatosPDV();
-            if (section === 'relatorios') updateStats();
-            if (section === 'config') {
-                renderCardapioList();
-                renderBebidasConfig();
-            }
-            if (section === 'custos') {
-                renderCustosFixos();
-                renderIngredientes();
-                renderFichas();
-                atualizarDashCustos();
+            // Render de uma aba com erro não pode travar a navegação:
+            // a aba já trocou; o erro fica no console para investigar.
+            var renders = {
+                pedidos: function() { loadPedidos(); },
+                agenda: function() { iniciarAgendaPDV(); },
+                contatos: function() { iniciarContatosPDV(); },
+                relatorios: function() { updateStats(); },
+                config: function() { renderCardapioList(); renderBebidasConfig(); },
+                custos: function() { renderCustosFixos(); renderIngredientes(); renderFichas(); atualizarDashCustos(); }
+            };
+            if (renders[section]) {
+                try { renders[section](); } catch (e) { console.error('Erro ao abrir a aba ' + section, e); }
             }
         }
 

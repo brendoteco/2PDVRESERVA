@@ -7150,6 +7150,7 @@
                 clienteSelo: validarSeloClientePDV(payload.seloCliente),
                 convite: sanitizarConvitePDV(payload.convite),
                 descontoConvite: sanitizarDescontoConvitePDV(payload.descontoConvite),
+                cupom: sanitizarCupomPDV(payload.cupom),
                 pedidoSelo10Id: payload.id || null,
                 pedidoCriadoEm: (typeof payload.data === 'string' && payload.data) ? payload.data : null
             };
@@ -7295,6 +7296,37 @@
             var d = sanitizarDescontoConvitePDV(desconto);
             if (!d) return '';
             return '🎁 Desconto de convite (' + Math.round(d.percentual * 100) + '% nas pizzas): -' + formatMoney(d.valor);
+        }
+
+        function sanitizarCupomPDV(valor) {
+            if (!valor) return null;
+            var codigo = '', percentual = 0, desconto = 0;
+            if (typeof valor === 'string') {
+                codigo = valor;
+            } else if (typeof valor === 'object') {
+                codigo = valor.codigo || valor.c || '';
+                percentual = Number(valor.percentual !== undefined ? valor.percentual : valor.p) || 0;
+                desconto = Number(valor.valor !== undefined ? valor.valor : valor.v) || 0;
+            }
+            codigo = String(codigo).trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 30);
+            if (!codigo) return null;
+            if (!isFinite(percentual) || percentual < 0 || percentual > 0.99) percentual = 0;
+            if (!isFinite(desconto) || desconto < 0) desconto = 0;
+            return {
+                codigo: codigo,
+                percentual: Math.round(percentual * 10000) / 10000,
+                valor: Math.round(desconto * 100) / 100
+            };
+        }
+
+        function linhaCupomPDV(cupom) {
+            var c = sanitizarCupomPDV(cupom);
+            if (!c) return '';
+            var linha = '🎟️ Cupom ' + c.codigo;
+            if (c.percentual > 0) linha += ' (' + Math.round(c.percentual * 100) + '%)';
+            if (c.valor > 0) linha += ': -' + formatMoney(c.valor);
+            else linha += ' aplicado';
+            return linha;
         }
 
         // Devolve o crédito usado por esta comanda (só se ele estiver
@@ -7941,6 +7973,7 @@
                 valorRecebido: (typeof ag.total === 'number') ? ag.total : 0,
                 clienteNovo: validarSeloClientePDV(ag.seloCliente) === 'CLIENTE NOVO',
                 clienteSelo: validarSeloClientePDV(ag.seloCliente),
+                cupom: null,
                 pedidoSelo10Id: null
             };
             suprimirImpressaoAutomatica = true;
@@ -8156,6 +8189,7 @@
                 seloCliente: validarSeloClientePDV(pedido.seloCliente),
                 convite: sanitizarConvitePDV(pedido.convite),
                 descontoConvite: sanitizarDescontoConvitePDV(pedido.descontoConvite),
+                cupom: sanitizarCupomPDV(pedido.cupom),
                 id: pedido.id || ''
             };
             if (!validarPedidoSelo10(payload)) return null;
@@ -8179,6 +8213,7 @@
                 clienteSelo: validarSeloClientePDV(payload.seloCliente),
                 convite: sanitizarConvitePDV(payload.convite),
                 descontoConvite: sanitizarDescontoConvitePDV(payload.descontoConvite),
+                cupom: sanitizarCupomPDV(payload.cupom),
                 pedidoSelo10Id: payload.id || null,
                 pedidoCriadoEm: (typeof pedido.data === 'string' && pedido.data) ? pedido.data : null
             };
@@ -9326,6 +9361,8 @@
             
             var linhaDescConvite = linhaDescontoConvitePDV(state.pedidoEmAndamento.descontoConvite);
             if (linhaDescConvite) content += '\n' + linhaDescConvite + '\n';
+            var linhaCupom = linhaCupomPDV(state.pedidoEmAndamento.cupom);
+            if (linhaCupom) content += '\n' + linhaCupom + '\n';
             var linhaConv = linhaConvitePDV(state.pedidoEmAndamento.convite);
             if (linhaConv) content += '\n' + linhaConv + '\n';
             content += '\n------------------------\n';
@@ -9383,7 +9420,8 @@
                 clienteNovo: !!state.pedidoEmAndamento.clienteNovo,
                 clienteSelo: validarSeloClientePDV(state.pedidoEmAndamento.clienteSelo),
                 convite: sanitizarConvitePDV(state.pedidoEmAndamento.convite),
-                descontoConvite: sanitizarDescontoConvitePDV(state.pedidoEmAndamento.descontoConvite)
+                descontoConvite: sanitizarDescontoConvitePDV(state.pedidoEmAndamento.descontoConvite),
+                cupom: sanitizarCupomPDV(state.pedidoEmAndamento.cupom)
             };
             
             await printComandaOptimized(tempComanda);
@@ -9457,6 +9495,7 @@
                 clienteSelo: validarSeloClientePDV(state.pedidoEmAndamento.clienteSelo),
                 convite: sanitizarConvitePDV(state.pedidoEmAndamento.convite),
                 descontoConvite: sanitizarDescontoConvitePDV(state.pedidoEmAndamento.descontoConvite),
+                cupom: sanitizarCupomPDV(state.pedidoEmAndamento.cupom),
                 pedidoSelo10Id: state.pedidoEmAndamento.pedidoSelo10Id || null,
                 itens: JSON.parse(JSON.stringify(state.pedidoEmAndamento.itens)),
                 endereco: state.pedidoEmAndamento.endereco,
@@ -9480,7 +9519,8 @@
                 clienteNovo: false,
                 clienteSelo: '',
                 convite: null,
-                descontoConvite: null
+                descontoConvite: null,
+                cupom: null
             };
             
             resetObsRapidas();
@@ -9606,6 +9646,7 @@
                 clienteSelo: validarSeloClientePDV(payload.sc),
                 convite: sanitizarConvitePDV(payload.cv),
                 descontoConvite: sanitizarDescontoConvitePDV(payload.dc),
+                cupom: sanitizarCupomPDV(payload.cup),
                 pedidoSelo10Id: codigo,
                 pedidoCriadoEm: (typeof payload.ts === 'number' && payload.ts > 0) ? new Date(payload.ts).toISOString() : null
             };
@@ -9633,7 +9674,8 @@
                 clienteNovo: false,
                 clienteSelo: '',
                 convite: null,
-                descontoConvite: null
+                descontoConvite: null,
+                cupom: null
             };
             
             resetObsRapidas();
@@ -10917,6 +10959,7 @@
                 clienteSelo: validarSeloClientePDV(comanda.clienteSelo) || (comanda.clienteNovo ? 'CLIENTE NOVO' : ''),
                 convite: sanitizarConvitePDV(comanda.convite),
                 descontoConvite: sanitizarDescontoConvitePDV(comanda.descontoConvite),
+                cupom: sanitizarCupomPDV(comanda.cupom),
                 pedidoSelo10Id: comanda.pedidoSelo10Id || null,
                 pedidoCriadoEm: comanda.pedidoCriadoEm || comanda.criadoEm || comanda.timestamp || null
             };
@@ -12450,7 +12493,8 @@
                 clienteNovo: false,
                 clienteSelo: '',
                 convite: null,
-                descontoConvite: null
+                descontoConvite: null,
+                cupom: null
             };
             state.finance = {
                 funcionario: 0,

@@ -7280,7 +7280,8 @@
                 var rc = await ghPutArquivo('config.json', b64c, 'Atualizar taxas de entrega pelo PDV', configAtual.ok ? configAtual.sha : null);
                 if (!rc.ok) { msg('Cardápio publicado, mas as taxas não foram: ' + ghErroLegivel(rc.status), true); return; }
                 salvarCacheTaxasEntregaPDV(false);
-                msg('Publicado! Cardápio e taxas no ar em cerca de 1 minuto.');
+                msg('Publicado como reserva! O site já atualiza ao vivo em segundos; o arquivo publicado é o backup.');
+                try { selo10SiteAgendar(); } catch (e) {}
                 showToast('Cardápio e taxas publicados no Selo10!');
             } catch (e) {
                 console.error(e);
@@ -9276,6 +9277,198 @@
             });
         }
 
+        // ==========================================
+        // SITE AO VIVO (selo10Site) — igual ao 2027
+        // Pedido do Bruno (13/12/2026): o Selo10 original rapido
+        // igual ao 2027. Toda mudanca de cardapio/config do site
+        // sobe sozinha, em segundos, para selo10Site/cardapio e
+        // selo10Site/config no Firebase, e o site aplica na hora
+        // sem recarregar. "Publicar no Selo10" continua como
+        // reserva/backup (cardapio.json/config.json no GitHub).
+        // SO dado publico do site sobe: os mesmos campos do
+        // cardapio.json/config.json publicados. NUNCA senha
+        // admin/motoboy (nem hash), token GitHub, financeiro,
+        // custos ou contatos — por isso NAO reaproveita pdvConfig.
+        // Migracao: no vazio so e semeado por aparelho com dados
+        // salvos; aparelho novo/zerado nunca apaga o no.
+        // ==========================================
+        var selo10Site = {
+            iniciou: false, pronto: false, timer: null,
+            hashLocal: '', hashNuvem: '', avisoEm: 0, semeando: false
+        };
+        function selo10SiteCardapioPublico() {
+            var cache = [];
+            try { cache = JSON.parse(localStorage.getItem(SELO10_CACHE_KEY) || '[]') || []; } catch (e) {}
+            var porNome = {};
+            (Array.isArray(cache) ? cache : []).forEach(function(it){ if (it && it.nome) porNome[normalizarNome(it.nome)] = it; });
+            var maxId = (Array.isArray(cache) ? cache : []).reduce(function(m, it){ return Math.max(m, (it && it.id) || 0); }, 0);
+            var novo = (state.CARDAPIO || []).filter(itemAtivo).map(function(p){
+                var existente = porNome[normalizarNome(p.nome)];
+                var item = {
+                    id: existente ? existente.id : (++maxId),
+                    nome: p.nome,
+                    categoria: p.categoria || 'pizzas',
+                    preco: p.preco || 0,
+                    descricao: p.descricao || '',
+                    imagem: p.imagem || '',
+                    destaque: (typeof p.destaque === 'boolean') ? p.destaque : (existente ? !!existente.destaque : false)
+                };
+                if (p.categoria !== 'bebidas') item.precoGrande = p.precoGrande || p.preco || 0;
+                return item;
+            });
+            novo.sort(function(a, b){ return a.id - b.id; });
+            return novo;
+        }
+        function selo10SiteConfigPublica() {
+            var c = garantirSelo10Config();
+            return {
+                distanciaMaximaKm: distanciaMaximaKmPDV,
+                taxasEntrega: taxasEntregaParaPublicarPDV(),
+                taxaPadrao: null,
+                whatsappNumero: c.whatsappNumero, chavePix: c.chavePix,
+                nomePix: c.nomePix, bancoPix: c.bancoPix,
+                promocaoAtiva: c.promocaoAtiva, promocaoTexto: c.promocaoTexto,
+                precoTresSaboresGrande: c.precoTresSaboresGrande,
+                cupomAtivo: c.cupomAtivo, cupomCodigo: c.cupomCodigo, cupomDesconto: c.cupomDesconto,
+                conviteAtivo: c.conviteAtivo !== false, convitePercentual: c.convitePercentual,
+                jogoGuaranaAtivo: c.jogoGuaranaAtivo !== false, jogoGuaranaTempoAlvo: c.jogoGuaranaTempoAlvo,
+                jogoGuaranaTolerancia: c.jogoGuaranaTolerancia, jogoGuaranaPremio: c.jogoGuaranaPremio,
+                jogoGuaranaChancesAvaliacao: c.jogoGuaranaChancesAvaliacao, jogoGuaranaChancesPostou: c.jogoGuaranaChancesPostou,
+                jogoPizzaAtivo: c.jogoPizzaAtivo !== false, jogoPizzaTempoAlvo: c.jogoPizzaTempoAlvo,
+                jogoPizzaTolerancia: c.jogoPizzaTolerancia, jogoPizzaPremio: c.jogoPizzaPremio,
+                jogoPizzaChancesPostou: c.jogoPizzaChancesPostou,
+                comboCronometroAtivo: c.comboCronometroAtivo !== false, comboCronometroSegundos: c.comboCronometroSegundos,
+                comboCronometroTexto: c.comboCronometroTexto,
+                selfieAtiva: c.selfieAtiva !== false, selfieHoraInicio: c.selfieHoraInicio,
+                selfieHoraFim: c.selfieHoraFim, selfiePremio: c.selfiePremio, selfieInstagram: c.selfieInstagram,
+                vozAtivo: c.vozAtivo !== false, vozTexto: c.vozTexto,
+                botoesFlutuantes: normalizarBotoesFlutuantesPDV(c.botoesFlutuantes),
+                bordasInativas: (state.bordas || []).filter(function(b){ return !itemAtivo(b); }).map(function(b){ return idBordaSelo10(b.id); }),
+                bordasSite: (state.bordas || []).filter(itemAtivo).map(function(b){
+                    return { id: idBordaSelo10(b.id), nome: b.nome, preco: (typeof b.preco === 'number' && isFinite(b.preco) && b.preco >= 0) ? b.preco : 0 };
+                })
+            };
+        }
+        function selo10SitePayload() {
+            return { cardapio: selo10SiteCardapioPublico(), config: selo10SiteConfigPublica() };
+        }
+        function selo10SiteFilaChave() { return pdvSyncPrefixo() + 'selo10_site_pendente_v1'; }
+        function selo10SiteStatus(texto, erro) {
+            ['selo10PublishStatus', 'taxasPublishStatus'].forEach(function(id){
+                var el = document.getElementById(id);
+                if (el && texto) { el.textContent = texto; el.style.color = erro ? '#E74C3C' : 'var(--text-muted)'; }
+            });
+        }
+        function selo10SiteAvisarPendente() {
+            var agora = Date.now();
+            selo10SiteStatus('⚠️ Mudança salva neste celular, mas o site ainda NÃO atualizou (sem internet?). Vai sozinha quando a internet voltar.', true);
+            if (agora - selo10Site.avisoEm < 60000) return;
+            selo10Site.avisoEm = agora;
+            try { showToast('⚠️ Site ainda não atualizou (sem internet?). A mudança vai sozinha quando a internet voltar.', 'error'); } catch (e) {}
+        }
+        function selo10SiteEnviar(payload, em) {
+            em = em || Date.now();
+            try { localStorage.setItem(selo10SiteFilaChave(), JSON.stringify({ payload: payload, em: em })); } catch (e) {}
+            var db = firebaseAppPDV();
+            if (!db) { selo10SiteAvisarPendente(); return; }
+            var terminou = false;
+            var relogio = setTimeout(function(){ if (!terminou) selo10SiteAvisarPendente(); }, 8000);
+            var updates = {};
+            updates['selo10Site/cardapio'] = payload.cardapio;
+            updates['selo10Site/config'] = payload.config;
+            updates['selo10Site/atualizadoEm'] = em;
+            updates['selo10Site/origem'] = pdvSyncAparelho();
+            db.ref().update(updates).then(function(){
+                terminou = true; clearTimeout(relogio);
+                selo10Site.hashNuvem = pdvSyncHash(payload);
+                try {
+                    var fila = JSON.parse(localStorage.getItem(selo10SiteFilaChave()) || 'null');
+                    if (fila && fila.em === em) localStorage.removeItem(selo10SiteFilaChave());
+                } catch (e) {}
+                selo10SiteStatus('⚡ Site atualizado ao vivo às ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + ' — sem precisar publicar.', false);
+            }).catch(function(err){
+                terminou = true; clearTimeout(relogio);
+                console.warn('[selo10Site] Falha ao atualizar o site:', err);
+                selo10SiteAvisarPendente();
+            });
+        }
+        function selo10SiteAgendar() {
+            if (selo10Site.timer) clearTimeout(selo10Site.timer);
+            selo10Site.timer = setTimeout(function(){
+                try { selo10SiteEnviar(selo10SitePayload()); } catch (e) { console.warn('[selo10Site]', e); }
+            }, 800);
+        }
+        // Vigia cardapio/config publicos (qualquer caminho de
+        // salvamento, inclusive mudanca vinda do outro celular
+        // pela sincronizacao) e sobe o que mudou, com debounce.
+        function selo10SiteVigiar() {
+            if (!selo10Site.pronto) return;
+            var payload;
+            try { payload = selo10SitePayload(); } catch (e) { return; }
+            if (!payload.cardapio.length) return; // nunca esvazia o site
+            var h = pdvSyncHash(payload);
+            if (h === selo10Site.hashLocal) return;
+            selo10Site.hashLocal = h;
+            if (h === selo10Site.hashNuvem) return; // ja esta no ar
+            selo10SiteAgendar();
+        }
+        function iniciarSelo10SiteAoVivoPDV() {
+            if (selo10Site.iniciou) return;
+            selo10Site.iniciou = true;
+            var db = firebaseAppPDV();
+            if (!db) return;
+            var temDadosLocais = false;
+            try { temDadosLocais = !!localStorage.getItem('pizzaria_pdv_pro_data_v3'); } catch (e) {}
+            // Espera a sincronizacao entre celulares assentar para
+            // nao semear com dado velho deste aparelho.
+            var tentativas = 0;
+            (function esperarSync(){
+                tentativas++;
+                if (!(typeof pdvSync !== 'undefined' && pdvSync.pronto) && tentativas < 20) {
+                    setTimeout(esperarSync, 1000);
+                    return;
+                }
+                db.ref('selo10Site').once('value').then(function(snap){
+                    var nuvem = snap.val();
+                    var payload = selo10SitePayload();
+                    selo10Site.hashLocal = pdvSyncHash(payload);
+                    if (!nuvem || !Array.isArray(nuvem.cardapio) || !nuvem.cardapio.length || !nuvem.config) {
+                        if (temDadosLocais && payload.cardapio.length) {
+                            selo10Site.semeando = true;
+                            selo10SiteEnviar(payload); // estreia: semeia o no
+                        }
+                    } else {
+                        selo10Site.hashNuvem = pdvSyncHash({ cardapio: nuvem.cardapio, config: nuvem.config });
+                        // Pendencia offline mais nova que a nuvem sobe.
+                        try {
+                            var fila = JSON.parse(localStorage.getItem(selo10SiteFilaChave()) || 'null');
+                            if (fila && fila.payload && fila.em > (nuvem.atualizadoEm || 0)) {
+                                selo10SiteEnviar(fila.payload, fila.em);
+                            }
+                        } catch (e) {}
+                    }
+                    selo10Site.pronto = true;
+                    setInterval(selo10SiteVigiar, 1000);
+                    window.addEventListener('online', function(){
+                        try {
+                            var fila = JSON.parse(localStorage.getItem(selo10SiteFilaChave()) || 'null');
+                            if (fila && fila.payload) selo10SiteEnviar(fila.payload, fila.em);
+                        } catch (e) {}
+                    });
+                }).catch(function(err){
+                    console.warn('[selo10Site] Leitura inicial falhou:', err);
+                    selo10SiteStatus('⚠️ Site ao vivo indisponível agora — vale o "Publicar no Selo10" como reserva.', true);
+                    selo10Site.pronto = true;
+                    setInterval(selo10SiteVigiar, 1000);
+                });
+            })();
+        }
+        window._testeSelo10SitePDV = {
+            payload: selo10SitePayload,
+            cardapioPublico: selo10SiteCardapioPublico,
+            configPublica: selo10SiteConfigPublica
+        };
+
         function iniciarFirebasePDV() {
             if (firebaseEscutando) return;
             atualizarBadgeFirebase('conectando');
@@ -9318,6 +9511,7 @@
                 try { iniciarPdvSync(); } catch (e) {}
                 try { iniciarComandasSync(); } catch (e) {}
                 try { iniciarMotoboyPresenca(); } catch (e) {}
+                try { iniciarSelo10SiteAoVivoPDV(); } catch (e) {}
             } catch (e) {
                 console.warn('[Firebase] Falha ao ligar o ouvinte:', e);
                 atualizarBadgeFirebase('erro');
@@ -14442,7 +14636,7 @@
             Object.keys(cronometros.valores).forEach(function(k) { c[k] = cronometros.valores[k]; });
             atualizarRotulosCodigosBonusPDV();
             saveData();
-            showToast('Configurações salvas! Toque em "Publicar no Selo10" para mudar o site.');
+            showToast('Configurações salvas! O site atualiza ao vivo em segundos.');
         }
 
 

@@ -6050,8 +6050,8 @@
                     <select class="input-field" id="pizzaEditImagem" onchange="atualizarPreviewImagemPizza()"></select>
                     <img id="pizzaEditImagemPreview" src="" alt="" style="display:none;width:100%;max-height:180px;object-fit:cover;border-radius:8px;margin-top:8px;" onerror="this.style.display='none'">
                     <div style="display:flex;gap:8px;margin-top:8px;align-items:center;">
-                        <input type="file" id="pizzaEditImagemUpload" accept="image/*" style="flex:1;font-size:12px;">
-                        <button type="button" class="btn-secondary" onclick="enviarFotoPizzaSelo10()">Enviar foto</button>
+                        <input type="file" id="pizzaEditImagemUpload" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" style="flex:1;font-size:12px;">
+                        <button type="button" class="btn-secondary" onclick="enviarFotoPizzaSelo10(this)">Enviar foto</button>
                     </div>
                     <div id="pizzaEditImagemStatus" style="font-size:11px;color:var(--text-muted);margin-top:4px;"></div>
                 </div>
@@ -6087,8 +6087,8 @@
                     <select class="input-field" id="bebidaEditImagem" onchange="atualizarPreviewImagemBebida()"></select>
                     <img id="bebidaEditImagemPreview" src="" alt="" style="display:none;width:100%;max-height:180px;object-fit:cover;border-radius:8px;margin-top:8px;" onerror="this.style.display='none'">
                     <div style="display:flex;gap:8px;margin-top:8px;align-items:center;">
-                        <input type="file" id="bebidaEditImagemUpload" accept="image/*" style="flex:1;font-size:12px;">
-                        <button type="button" class="btn-secondary" onclick="enviarFotoBebidaSelo10()">Enviar foto</button>
+                        <input type="file" id="bebidaEditImagemUpload" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" style="flex:1;font-size:12px;">
+                        <button type="button" class="btn-secondary" onclick="enviarFotoBebidaSelo10(this)">Enviar foto</button>
                     </div>
                     <div id="bebidaEditImagemStatus" style="font-size:11px;color:var(--text-muted);margin-top:4px;"></div>
                 </div>
@@ -7183,41 +7183,109 @@
             });
         }
 
-        async function enviarFotoSelo10(arquivo, categoria, selectEl, previewEl, statusEl) {
+        // Foto de celular tem vários MB: subir crua para o GitHub
+        // demora, falha e exige várias tentativas. Aqui a foto é
+        // reduzida/comprimida NO APARELHO (máx. 800px, JPEG, alvo
+        // abaixo de ~200KB) antes de enviar — vai de primeira.
+        function fotoEhHeic(arquivo) {
+            return /heic|heif/i.test(arquivo.type || '') || /\.(heic|heif)$/i.test(arquivo.name || '');
+        }
+        function carregarImagemArquivo(arquivo) {
+            return new Promise(function(resolve, reject){
+                var url = URL.createObjectURL(arquivo);
+                var img = new Image();
+                img.onload = function(){ resolve({ img: img, url: url }); };
+                img.onerror = function(){ URL.revokeObjectURL(url); reject(new Error('formato')); };
+                img.src = url;
+            });
+        }
+        function canvasParaBlob(cv, qualidade) {
+            return new Promise(function(resolve){ cv.toBlob(resolve, 'image/jpeg', qualidade); });
+        }
+        async function comprimirFoto(arquivo) {
+            var carregada = await carregarImagemArquivo(arquivo);
+            var img = carregada.img;
+            try {
+                var maxLado = 800, alvo = 200 * 1024;
+                // Foto já leve e pequena: envia como está, sem mexer.
+                if (arquivo.size <= alvo && img.naturalWidth <= maxLado && img.naturalHeight <= maxLado && /image\/(jpeg|png|webp)/.test(arquivo.type || '')) {
+                    return { blob: arquivo, largura: img.naturalWidth, altura: img.naturalHeight, original: true };
+                }
+                var escala = Math.min(1, maxLado / Math.max(img.naturalWidth, img.naturalHeight));
+                var qualidade = 0.8, blob = null, w = 0, h = 0;
+                for (var tentativa = 0; tentativa < 6; tentativa++) {
+                    w = Math.max(1, Math.round(img.naturalWidth * escala));
+                    h = Math.max(1, Math.round(img.naturalHeight * escala));
+                    var cv = document.createElement('canvas');
+                    cv.width = w; cv.height = h;
+                    var ctx = cv.getContext('2d');
+                    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, w, h);
+                    ctx.drawImage(img, 0, 0, w, h);
+                    blob = await canvasParaBlob(cv, qualidade);
+                    if (blob && blob.size <= alvo) break;
+                    if (qualidade > 0.55) qualidade -= 0.12; else escala *= 0.8;
+                }
+                if (!blob) throw new Error('formato');
+                return { blob: blob, largura: w, altura: h, original: false };
+            } finally { URL.revokeObjectURL(carregada.url); }
+        }
+        function tamanhoLegivel(bytes) {
+            return bytes >= 1024 * 1024 ? (bytes / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(bytes / 1024)) + ' KB';
+        }
+
+        async function enviarFotoSelo10(arquivo, categoria, selectEl, previewEl, statusEl, btnEl) {
             function msg(t, erro) { if (statusEl) { statusEl.textContent = t; statusEl.style.color = erro ? '#E74C3C' : 'var(--text-muted)'; } }
+            function botao(texto, ocupado) { if (btnEl) { btnEl.textContent = texto; btnEl.disabled = !!ocupado; btnEl.style.opacity = ocupado ? '0.6' : ''; } }
             if (!arquivo) { msg('Escolha uma foto primeiro.', true); return null; }
+            if (!/^image\//.test(arquivo.type || '') && !fotoEhHeic(arquivo)) { msg('Esse arquivo não é uma foto. Escolha uma imagem JPG, PNG ou WebP.', true); return null; }
             var token = selo10Token();
             if (!token) { msg('Falta o token do GitHub. Cole o token na página admin do Selo10 primeiro.', true); return null; }
             var pasta = (categoria === 'bebidas') ? 'imagens/bebidas' : 'imagens';
-            var nome = nomeArquivoFoto(arquivo.name);
-            var caminho = pasta + '/' + nome;
-            msg('Enviando foto…');
+            botao('Enviando…', true);
             try {
-                var b64 = await lerArquivoBase64(arquivo);
-                var atual = await ghGetArquivo(caminho);
-                var r = await ghPutArquivo(caminho, b64, 'Foto enviada pelo PDV: ' + nome, atual.ok ? atual.sha : null);
-                if (!r.ok) { msg(ghErroLegivel(r.status), true); return null; }
+                msg('Preparando a foto (' + tamanhoLegivel(arquivo.size) + ')…');
+                var pronta;
+                try { pronta = await comprimirFoto(arquivo); }
+                catch (e) {
+                    msg(fotoEhHeic(arquivo)
+                        ? 'Essa foto está em formato HEIC e este navegador não converte. Tire um print da foto ou escolha outra em JPG/PNG e tente de novo.'
+                        : 'Não consegui ler essa foto. Escolha outra imagem JPG, PNG ou WebP.', true);
+                    botao('Tentar de novo', false);
+                    return null;
+                }
+                // Nome novo a cada envio: evita cache da foto antiga e
+                // conflito com arquivo de mesmo nome no GitHub.
+                var base = nomeArquivoFoto(arquivo.name).replace(/\.(jpg|jpeg|png|webp)$/i, '');
+                var ext = pronta.original ? (nomeArquivoFoto(arquivo.name).match(/\.(jpg|jpeg|png|webp)$/i) || ['.jpg'])[0].toLowerCase() : '.jpg';
+                var nome = base + '-' + Date.now() + ext;
+                var caminho = pasta + '/' + nome;
+                msg('Enviando foto (' + tamanhoLegivel(pronta.blob.size) + ')…');
+                var b64 = await lerArquivoBase64(pronta.blob);
+                var r = await ghPutArquivo(caminho, b64, 'Foto enviada pelo PDV: ' + nome, null);
+                if (!r.ok) { msg(ghErroLegivel(r.status), true); botao('Tentar de novo', false); return null; }
                 selo10ImagensCache = null;
-                await listarImagensSelo10();
+                try { await listarImagensSelo10(); } catch (e) {}
                 preencherSelectImagem(selectEl, caminho);
                 if (selectEl) selectEl.value = caminho;
-                atualizarPreviewImagem(selectEl, previewEl);
-                msg('Foto enviada!');
+                if (previewEl) { previewEl.src = URL.createObjectURL(pronta.blob); previewEl.style.display = 'block'; }
+                msg('Foto enviada ✓ Agora toque em Salvar para ela ir ao site.');
+                botao('Enviar foto', false);
                 return caminho;
             } catch (e) {
                 console.error(e);
-                msg('Erro de rede ao enviar a foto. Confira a internet e tente de novo.', true);
+                msg('Erro de rede ao enviar a foto. Confira a internet e toque em Tentar de novo.', true);
+                botao('Tentar de novo', false);
                 return null;
             }
         }
-        function enviarFotoPizzaSelo10() {
+        function enviarFotoPizzaSelo10(btnEl) {
             var input = document.getElementById('pizzaEditImagemUpload');
             var cat = document.getElementById('pizzaEditCategoria').value || 'pizzas';
-            enviarFotoSelo10(input && input.files && input.files[0], cat, document.getElementById('pizzaEditImagem'), document.getElementById('pizzaEditImagemPreview'), document.getElementById('pizzaEditImagemStatus'));
+            enviarFotoSelo10(input && input.files && input.files[0], cat, document.getElementById('pizzaEditImagem'), document.getElementById('pizzaEditImagemPreview'), document.getElementById('pizzaEditImagemStatus'), btnEl);
         }
-        function enviarFotoBebidaSelo10() {
+        function enviarFotoBebidaSelo10(btnEl) {
             var input = document.getElementById('bebidaEditImagemUpload');
-            enviarFotoSelo10(input && input.files && input.files[0], 'bebidas', document.getElementById('bebidaEditImagem'), document.getElementById('bebidaEditImagemPreview'), document.getElementById('bebidaEditImagemStatus'));
+            enviarFotoSelo10(input && input.files && input.files[0], 'bebidas', document.getElementById('bebidaEditImagem'), document.getElementById('bebidaEditImagemPreview'), document.getElementById('bebidaEditImagemStatus'), btnEl);
         }
 
         async function publicarCardapioSelo10() {

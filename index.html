@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- PDV-VERSAO: 2026-12-20-sem-download -->
+<!-- PDV-VERSAO: 2026-12-20-preco-nunca-volta -->
 <html lang="pt-BR">
 <head>
 <script>/*GUARDIAO-V2-SILENCIOSO sistema=2pdvreserva*/
@@ -7569,12 +7569,17 @@ document.addEventListener('DOMContentLoaded',function(){enviarFila();
                     if (itemExcluido(item.nome)) return;
                 var alvo = (state.CARDAPIO || []).find(function(p){ return normalizarNome(p.nome) === normalizarNome(item.nome); });
                 if (alvo) {
-                    alvo.categoria = item.categoria || alvo.categoria;
-                    alvo.descricao = (item.descricao !== undefined) ? item.descricao : alvo.descricao;
-                    if (typeof item.preco === 'number') alvo.preco = item.preco;
-                    if (typeof item.precoGrande === 'number') alvo.precoGrande = item.precoGrande;
+                    /* PROTECAO 20/12: cardapio.json e reserva; nunca
+                       sobrescreve preco/config ja salvo neste aparelho
+                       (publicacao nao reverte preco editado). So
+                       completa item ainda no preco de fabrica. */
+                    var fabrica = (typeof DEFAULT_CARDAPIO !== 'undefined') ? DEFAULT_CARDAPIO.find(function(d){ return d.id === alvo.id; }) : null;
+                    if (!alvo.categoria) alvo.categoria = item.categoria;
+                    if (alvo.descricao == null) alvo.descricao = item.descricao;
+                    if (typeof item.preco === 'number' && (alvo.preco == null || isNaN(alvo.preco) || (fabrica && alvo.preco === fabrica.preco))) alvo.preco = item.preco;
+                    if (typeof item.precoGrande === 'number' && (alvo.precoGrande == null || isNaN(alvo.precoGrande) || (fabrica && alvo.precoGrande === fabrica.precoGrande))) alvo.precoGrande = item.precoGrande;
                     mesclarFotoItem(alvo, item); // reserva antiga nunca apaga foto nova
-                    if (typeof item.destaque === 'boolean') alvo.destaque = item.destaque;
+                    if (typeof item.destaque === 'boolean' && alvo.destaque === undefined) alvo.destaque = item.destaque;
                 } else {
                     maxId += 1;
                     state.CARDAPIO.push({
@@ -10248,7 +10253,7 @@ document.addEventListener('DOMContentLoaded',function(){enviarFila();
             var em = Date.now();
             var meta = pdvSyncMetaLer();
             meta.pendentes = meta.pendentes || {};
-            meta.pendentes[area] = { em: em, hash: pdvSyncHash(dados) };
+            meta.pendentes[area] = { em: em, hash: pdvSyncHash(dados), baseEm: pdvSync.nuvemEm[area] || 0 };
             pdvSyncMetaGravar(meta);
             pdvSync.pendentes[area] = true;
             if (!db) { pdvSyncAvisarPendente(); return; }
@@ -10377,6 +10382,16 @@ document.addEventListener('DOMContentLoaded',function(){enviarFila();
                 // Edição offline pendente mais nova que a nuvem sobe;
                 // senão a nuvem vence (local velho não sobrescreve).
                 var pend = pendentesMeta[area];
+                /* PROTECAO 20/12: pendente so vence a nuvem se foi
+                   criado sobre ESTA versao da nuvem (baseEm igual).
+                   Pendente antigo/sem base (aparelho desatualizado,
+                   ex. Coca 16) NUNCA sobrescreve preco/config novo
+                   (18): e descartado e a nuvem vence. */
+                if (pend && !(pend.baseEm !== undefined && pend.baseEm === (reg.em || 0))) {
+                    var mLeg = pdvSyncMetaLer();
+                    if (mLeg.pendentes && mLeg.pendentes[area]) { delete mLeg.pendentes[area]; pdvSyncMetaGravar(mLeg); }
+                    pend = null;
+                }
                 if (pend && pend.em > (reg.em || 0) && pend.hash === pdvSyncHash(fotoLocal[area])) {
                     if (area === 'cardapio' && Array.isArray(reg.dados)) {
                         // Edição local pendente não apaga foto mais
@@ -10665,7 +10680,7 @@ document.addEventListener('DOMContentLoaded',function(){enviarFila();
         }
         function selo10SiteEnviar(payload, em) {
             em = em || Date.now();
-            try { localStorage.setItem(selo10SiteFilaChave(), JSON.stringify({ payload: payload, em: em })); } catch (e) {}
+            try { localStorage.setItem(selo10SiteFilaChave(), JSON.stringify({ payload: payload, em: em, baseEm: selo10Site.nuvemEm || 0 })); } catch (e) {}
             var db = firebaseAppPDV();
             if (!db) { selo10SiteAvisarPendente(); return; }
             var terminou = false;
@@ -10760,7 +10775,7 @@ document.addEventListener('DOMContentLoaded',function(){enviarFila();
                         // Pendencia offline mais nova que a nuvem sobe.
                         try {
                             var fila = JSON.parse(localStorage.getItem(selo10SiteFilaChave()) || 'null');
-                            if (fila && fila.payload && fila.em > (nuvem.atualizadoEm || 0)) {
+                            if (fila && fila.payload && fila.baseEm !== undefined && fila.baseEm === (nuvem.atualizadoEm || 0) && fila.em > (nuvem.atualizadoEm || 0)) {
                                 if (Array.isArray(fila.payload.cardapio)) mesclarFotosLista(fila.payload.cardapio, nuvem.cardapio);
                                 selo10SiteEnviar(fila.payload, fila.em);
                             }
@@ -10870,7 +10885,7 @@ document.addEventListener('DOMContentLoaded',function(){enviarFila();
             timerReconectar: null, ref: null, versaoChecadaEm: 0,
             enviando: {}, timerBanner: null
         };
-        var PDV_VERSAO_ATUAL = '2026-12-20-sem-download';
+        var PDV_VERSAO_ATUAL = '2026-12-20-preco-nunca-volta';
         var motoboyPresencaAtual = null;
         var motoboyEntregasDiaMapa = {};
         var motoboyEntregasDiaOuvindo = false;
@@ -20734,6 +20749,7 @@ document.addEventListener('DOMContentLoaded',function(){enviarFila();
                 console.error('Erro ao salvar ficha de custo da pizza:', e);
             }
 
+            try { if (pizzaSalvaRef) { var pcP = lerPrecosCustom(); pcP[pizzaSalvaRef.id] = { preco: preco, precoGrande: precoGrande }; gravarPrecosCustom(pcP); } } catch (e) {}
             desmarcarItemExcluido(nome);
             saveData();
             try { if (typeof pdvSyncVigiar === 'function') pdvSyncVigiar(); } catch (e) {}
@@ -21022,6 +21038,7 @@ document.addEventListener('DOMContentLoaded',function(){enviarFila();
                 if (imagem) { fotoBebidaMudou = true; fotoRegistroGravar(nome, imagem, Date.now()); }
             }
 
+            try { var pcB = lerPrecosCustom(); var idB = state.editingBebida || (state.CARDAPIO[state.CARDAPIO.length-1]||{}).id; if (idB) { pcB[idB] = { preco: preco, precoGrande: preco }; gravarPrecosCustom(pcB); } } catch (e) {}
             desmarcarItemExcluido(nome);
             saveData();
             try { if (typeof pdvSyncVigiar === 'function') pdvSyncVigiar(); } catch (e) {}
